@@ -292,7 +292,7 @@
       ${isNew ? field("Event name", "Event", "", { required: true, max: 60, hint: "Check the spelling: it can't be changed here later, because the stats use it." }) + field("Short code", "Code", "", { required: true, max: 20, hint: "Like CC11. It's used in the page link." }) : ""}
       ${field("Games", "Game", e.Game, { max: 200, hint: "More than one? Put a comma between them." })}
       <div class="field"><span class="field-label">Dates</span><div id="dates">${e.Dates.map(dateRow).join("")}</div><div><button class="btn btn-small" type="button" data-admin="add-date">Add a day</button></div>
-        <span class="hint">The status (Upcoming, Running, Finished) is worked out from these.</span></div>
+        <span class="hint">The status (Upcoming, Running, Finished) is worked out from these. It says Registration Open once there's a sign-up link.</span></div>
       <label class="check"><input type="checkbox" name="Canceled" ${e.Canceled ? "checked" : ""}> Canceled</label>
       ${field("Sign-up link", "Sign Up Link", e["Sign Up Link"], { type: "url", max: 500, hint: "Adding a link opens sign-ups on the site and in the Discord bot. Leave it empty to keep them closed." })}
       ${isNew ? "" : place("Winning team", "Winning Team") + place("Runner up", "Runner Up") + place("Third place", "Third Place")}

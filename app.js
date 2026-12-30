@@ -78,7 +78,7 @@
   const gameChip = (g) => `<span class="chip" style="--chip: var(${gameVar(g)})">${esc(normGame(g) === "OverWatch" ? "Overwatch" : normGame(g))}</span>`;
   const statusChip = (s) => {
     const k = String(s || "").toLowerCase();
-    const cls = k.includes("finish") ? "status-finished" : k.includes("upcoming") ? "status-upcoming" : k.includes("cancel") ? "status-canceled" : "";
+    const cls = k.includes("finish") ? "status-finished" : /upcoming|registration/.test(k) ? "status-upcoming" : k.includes("cancel") ? "status-canceled" : "";
     return `<span class="chip ${cls}">${esc(s || "TBA")}</span>`;
   };
 
@@ -201,7 +201,7 @@
   const isPastEvent = (e) => e.canceled || !!e.winner || /finish|cancel/i.test(e.status);
   function nextEvent() {
     const future = M.events.filter((e) => !isPastEvent(e));
-    return future.find((e) => /upcoming/i.test(e.status)) || future[0] || null;
+    return future.find((e) => /upcoming|registration/i.test(e.status)) || future[0] || null;
   }
   // The event's Tally link with hidden fields filled in, so each response carries the event and Discord ID.
   function signupLink(e, withUser) {
@@ -711,7 +711,7 @@
           <h3>${esc(e.name)}</h3>
           <div class="chips">${e.games.map(gameChip).join("")}</div>
           <div class="muted">${esc(e.dates)}</div>
-          ${!isPastEvent(e) && e.signupUrl ? `<div class="card-signup"><span class="chip status-upcoming">Sign-ups open</span><span class="signup-count" data-count="${esc(e.code)}"></span></div>` : ""}
+          ${!isPastEvent(e) && e.signupUrl ? `<div class="card-signup">${/registration/i.test(e.status) ? "" : `<span class="chip status-upcoming">Sign-ups open</span>`}<span class="signup-count" data-count="${esc(e.code)}"></span></div>` : ""}
           ${e.winner ? `<ol class="podium">${[e.winner, e.runnerUp, e.third].map((t, i) => t ? `<li class="podium-${i + 1}"><span class="podium-rank">${["1st", "2nd", "3rd"][i]}</span>${teamMark(e.name, t)}<span>${esc(t)}</span></li>` : "").join("")}</ol>` : ""}
         </a>`;
       }).join("")}</section>`;
