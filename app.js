@@ -549,15 +549,15 @@
 
     return `
       <section class="hero">
-        <span class="eyebrow">Community tournaments</span>
-        <h1>${esc(CFG.siteName || "Clash Classic")}</h1>
-        <p>${esc(CFG.tagline || "")}</p>
-        ${signup}
-        <div class="hero-actions">
-          <a class="btn ${signup ? "" : "btn-primary"}" href="#/leaderboards">View leaderboards</a>
-          <a class="btn" href="#/events">Past events</a>
+        <h1><img class="splash" src="assets/splash.webp" srcset="assets/splash-small.webp 1000w, assets/splash.webp 2000w" sizes="(max-width: 1212px) calc(100vw - 32px), 1180px" width="2000" height="1310" alt="${esc(CFG.siteName || "Clash Classic")}"></h1>
+        <div class="hero-bar">
+          ${signup}
+          <div class="hero-actions">
+            <a class="btn ${signup ? "" : "btn-primary"}" href="#/leaderboards">View leaderboards</a>
+            <a class="btn" href="#/events">Past events</a>
+          </div>
+          ${clashSocials ? `<nav class="social-links hero-socials" aria-label="Clash social pages">${clashSocials}</nav>` : ""}
         </div>
-        ${clashSocials ? `<nav class="social-links hero-socials" aria-label="Clash social pages">${clashSocials}</nav>` : ""}
       </section>
 
       <section class="stat-row">

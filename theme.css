@@ -37,7 +37,6 @@
   --font-body:    "Inter", "Segoe UI", system-ui, sans-serif;         /* everything else */
 
   /* ---- Images (replace the files in /assets, or change these paths) ---- */
-  --hero-image:   url("assets/hero.jpg");      /* home page banner, ~1920x700 */
   --page-texture: none;                        /* e.g. url("assets/texture.png") */
 
   /* ---- Shape ---- */
