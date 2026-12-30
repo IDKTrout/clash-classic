@@ -271,6 +271,26 @@
     return `<span class="team-dot"${c ? ` style="--team:${esc(c)}"` : ""}></span>`;
   }
 
+  // Event and team pictures, listed in assets/art.js. No picture = "" (the page falls back to text and dots).
+  const ART = window.CLASH_ART || {};
+  const ART_VERSION = ((document.querySelector('script[src*="app.js"]') || {}).src || "").split("?")[1] || "";
+  const artUrl = (file) => `assets/${file}${ART_VERSION ? "?" + ART_VERSION : ""}`;
+  const codeOf = (event) => (M.eventByName.get(event) || {}).code;
+  function teamArt(event, team) {
+    const list = (ART.teams || {})[codeOf(event)] || {};
+    const key = Object.keys(list).find((k) => slug(k) === slug(team));
+    return key ? artUrl(list[key]) : "";
+  }
+  function eventLogo(e) {
+    const file = (ART.events || {})[e.code];
+    return file ? `<img class="event-logo" src="${esc(artUrl(file))}" alt="" onerror="this.remove()">` : "";
+  }
+  // Small mark beside a team name: its logo if there is one, otherwise the colour dot.
+  function teamMark(event, team) {
+    const src = teamArt(event, team);
+    return src ? `<img class="team-mark" src="${esc(src)}" alt="">` : teamDot(event, team);
+  }
+
   const PLACE_LABEL = { 1: "Champions", 2: "Runner-up", 3: "3rd place" };
   function placeChip(n, singular) {
     if (!n) return "";
@@ -441,7 +461,7 @@
       <section class="stat-row">
         <div class="card stat"><div class="value num">${M.players.size}</div><div class="label">Players</div></div>
         <div class="card stat"><div class="value num">${finished.length}</div><div class="label">Events played</div></div>
-        <div class="card stat"><div class="value small">${latest ? `${teamDot(latest.name, latest.winner)} ${esc(latest.winner)}` : "–"}</div><div class="label">${latest ? `${esc(latest.name)} champions` : "Latest champions"}</div></div>
+        <div class="card stat"><div class="value small">${latest ? `${teamMark(latest.name, latest.winner)} ${esc(latest.winner)}` : "–"}</div><div class="label">${latest ? `${esc(latest.name)} champions` : "Latest champions"}</div></div>
         <div class="card stat"><div class="value small">${upcoming ? esc(upcoming.name) : "TBA"}</div><div class="label">${upcoming ? `Next up · ${esc(upcoming.dates)}` : "Next event"}</div></div>
       </section>
 
@@ -527,7 +547,7 @@
       const ev = M.eventByName.get(r.event);
       const places = r.teams.map((t) => M.placement(r.event, t)).filter(Boolean);
       const place = places.length ? Math.min(...places) : 0;
-      const teams = r.teams.map((t) => `${teamDot(r.event, t)}<span>${esc(t)}</span>`).join("");
+      const teams = r.teams.map((t) => `${teamMark(r.event, t)}<span>${esc(t)}</span>`).join("");
       return `<div class="card history-row">
         <a href="#/event/${encodeURIComponent(ev ? ev.code : r.event)}">${esc(r.event)}</a>
         <span class="team">${teams}${r.sub ? '<span class="sub-tag">Sub</span>' : ""}</span>
@@ -588,11 +608,12 @@
         const color = M.teamColor(e.name, e.winner);
         return `<a class="card event-card" href="#/event/${encodeURIComponent(e.code)}">
           <div class="top"><span class="code">${esc(e.code)}</span>${statusChip(e.canceled ? "Canceled" : e.status)}</div>
+          ${eventLogo(e)}
           <h3>${esc(e.name)}</h3>
           <div class="chips">${e.games.map(gameChip).join("")}</div>
           <div class="muted">${esc(e.dates)}</div>
           ${!isPastEvent(e) && e.signupUrl ? `<div class="card-signup"><span class="chip status-upcoming">Sign-ups open</span><span class="signup-count" data-count="${esc(e.code)}"></span></div>` : ""}
-          ${e.winner ? `<ol class="podium">${[e.winner, e.runnerUp, e.third].map((t, i) => t ? `<li class="podium-${i + 1}"><span class="podium-rank">${["1st", "2nd", "3rd"][i]}</span>${teamDot(e.name, t)}<span>${esc(t)}</span></li>` : "").join("")}</ol>` : ""}
+          ${e.winner ? `<ol class="podium">${[e.winner, e.runnerUp, e.third].map((t, i) => t ? `<li class="podium-${i + 1}"><span class="podium-rank">${["1st", "2nd", "3rd"][i]}</span>${teamMark(e.name, t)}<span>${esc(t)}</span></li>` : "").join("")}</ol>` : ""}
         </a>`;
       }).join("")}</section>`;
   }
@@ -606,6 +627,7 @@
     const teamOrder = [...teams.keys()].sort((a, b) => rank(a) - rank(b));
     const teamCards = teamOrder.map((t) => `
       <div class="card team-card" style="--team:${esc(M.teamColor(e.name, t))}">
+        ${teamArt(e.name, t) ? `<img class="team-logo" src="${esc(teamArt(e.name, t))}" alt="" onerror="this.remove()">` : ""}
         <h3><span>${esc(t)}</span>${placeChip(M.placement(e.name, t))}</h3>
         <ul>${teams.get(t).map((r) => `<li><a href="#/player/${encodeURIComponent(r.id)}">${esc(M.name(r.id, r.name))}</a>${r.sub ? '<span class="sub-tag">Sub</span>' : ""}</li>`).join("")}</ul>
       </div>`).join("");
@@ -619,6 +641,7 @@
       <section class="profile-head">
         <a class="muted" href="#/events">← All events</a>
         <div class="chips">${statusChip(e.canceled ? "Canceled" : e.status)}${e.games.map(gameChip).join("")}</div>
+        ${eventLogo(e)}
         <h1>${esc(e.name)}</h1>
         <div class="muted">${esc(e.dates)}</div>
         ${e.notes ? `<p class="muted">${esc(e.notes)}</p>` : ""}
