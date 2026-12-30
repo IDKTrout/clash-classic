@@ -50,7 +50,7 @@
   let root = null;
   let note = null;     // { text, bad } shown once at the top
   let newImage = null; // picture chosen in the open form, not saved yet
-  const TABS = [["pictures", "Pictures waiting"], ["staff", "Staff"], ["players", "Players"], ["events", "Events"], ["history", "History"], ["admins", "Admins"]];
+  const TABS = [["pictures", "Pictures waiting"], ["staff", "Staff"], ["players", "Players"], ["events", "Events"], ["inductees", "Hall of Fame"], ["history", "History"], ["admins", "Admins"]];
   const go = (path) => { if (location.hash === `#/admin/${path}`) draw(); else location.hash = `#/admin/${path}`; };
   const where = () => location.hash.replace(/^#\/admin\/?/, "").split("/").map(decodeURIComponent);
 
@@ -129,7 +129,7 @@
     const [tab = "", key] = where();
     const now = TABS.some(([t]) => t === tab) ? tab : (D.requests.length ? "pictures" : "staff");
     newImage = null;
-    const body = { pictures: drawPictures, staff: () => key ? staffForm(key) : drawStaff(), players: () => key ? playerForm(key) : drawPlayers(), events: () => key ? eventForm(key) : drawEvents(), history: drawHistory, admins: drawAdmins }[now]();
+    const body = { pictures: drawPictures, staff: () => key ? staffForm(key) : drawStaff(), players: () => key ? playerForm(key) : drawPlayers(), events: () => key ? eventForm(key) : drawEvents(), inductees: () => key ? inducteeForm(key) : drawInductees(), history: drawHistory, admins: drawAdmins }[now]();
     root.innerHTML = `
       <section class="section">
         <h1>Admin</h1>
@@ -188,6 +188,15 @@
   function drawStaff() {
     return `<div class="form-actions"><a class="btn btn-small btn-primary" href="#/admin/staff/new">Add someone</a></div>
       <section class="admin-list">${D.staff.map((s, i) => row(`#/admin/staff/${i}`, s.Name, s.Picture, "staff", s.Role)).join("")}</section>`;
+  }
+  // Hall of Fame. A player's own name and picture are used unless a different picture is set here.
+  const playerOf = (r) => r["Discord ID"] && D.players.find((p) => p["Discord ID"] === r["Discord ID"]);
+  const inducteeName = (r) => (playerOf(r) || {})["Display Name"] || r.Name;
+  const inducteePicture = (r) => r.Picture || (playerOf(r) || {}).Picture;
+  function drawInductees() {
+    const list = (D.inductees || []).map((r, i) => ({ r, i })).sort((a, b) => b.r.Year - a.r.Year || inducteeName(a.r).localeCompare(inducteeName(b.r)));
+    return `<div class="form-actions"><a class="btn btn-small btn-primary" href="#/admin/inductees/new">Add an inductee</a></div>
+      ${list.length ? `<section class="admin-list">${list.map(({ r, i }) => row(`#/admin/inductees/${i}`, inducteeName(r), inducteePicture(r), "players", `Class of ${r.Year}`)).join("")}</section>` : `<p class="muted">Nobody has been inducted yet.</p>`}`;
   }
   function playerRows(q) {
     q = (q || "").trim().toLowerCase();
@@ -271,6 +280,22 @@
       ${field("Bio", "Bio", s.Bio, { rows: 4, max: 1000 })}
       ${actions("staff", key === "new" ? "" : `<button class="btn btn-danger" type="button" data-admin="remove-staff" data-key="${esc(key)}">Remove from staff</button>`)}</form>`;
   }
+  function inducteeForm(key) {
+    const isNew = key === "new";
+    const r = isNew ? { "Discord ID": "", Name: "", Year: String(new Date().getFullYear()), Reason: "", Picture: "" } : (D.inductees || [])[+key];
+    if (!r) return `<p class="muted">That person isn't on the list any more.</p>`;
+    const players = [...D.players].sort((a, b) => a["Display Name"].localeCompare(b["Display Name"]));
+    const id = r["Discord ID"];
+    return `<form class="card admin-form" data-form="inductee" data-key="${esc(key)}"><h2>${isNew ? "Add an inductee" : esc(inducteeName(r))}</h2>
+      <div class="field"><label for="f-player">Player</label><select id="f-player" name="Discord ID" aria-describedby="f-player-hint"><option value="">Not a player</option>${id && !playerOf(r) ? `<option value="${esc(id)}" selected>${esc(r.Name)} (not in the Players tab)</option>` : ""}${players.map((p) => `<option value="${esc(p["Discord ID"])}" ${p["Discord ID"] === id ? "selected" : ""}>${esc(p["Display Name"])}</option>`).join("")}</select>
+        <span class="hint" id="f-player-hint">Their titles, stats and records fill in by themselves. Pick "Not a player" for someone like a caster or organizer.</span></div>
+      <div id="inductee-name" ${id ? "hidden" : ""}>${field("Name", "Name", r.Name, { max: 60 })}</div>
+      ${field("Year", "Year", r.Year, { required: true, max: 4, hint: "The class they belong to, like 2026." })}
+      ${field("Reason", "Reason", r.Reason, { required: true, rows: 5, max: 1000, hint: "Why they were chosen. Everyone can see this." })}
+      ${pictureField(inducteeName(r), r.Picture, "players")}
+      <span class="hint">Leave the picture empty to use the one from their player profile.</span>
+      ${actions("inductees", isNew ? "" : `<button class="btn btn-danger" type="button" data-admin="remove-inductee" data-key="${esc(key)}">Remove from Hall of Fame</button>`)}</form>`;
+  }
   function playerForm(id) {
     const p = D.players.find((x) => x["Discord ID"] === id);
     if (!p) return `<p class="muted">That player isn't in the sheet.</p>`;
@@ -313,12 +338,13 @@
     const kind = form.dataset.form, key = form.dataset.key, fd = new FormData(form);
     if (kind === "code") return checkCode(fd.get("code"));
     if (kind === "admin") return run(() => call("add-admin", { id: fd.get("id"), name: fd.get("name") }), `${fd.get("name").trim()} is now an admin.`);
-    const before = key === "new" ? null : kind === "staff" ? D.staff[+key] : kind === "player" ? D.players.find((p) => p["Discord ID"] === key) : D.events.find((e) => e.Code === key);
+    const before = key === "new" ? null : kind === "staff" ? D.staff[+key] : kind === "inductee" ? D.inductees[+key] : kind === "player" ? D.players.find((p) => p["Discord ID"] === key) : D.events.find((e) => e.Code === key);
     const after = { ...(before || {}) };
     for (const [k, v] of fd) if (k && k !== "Dates" && typeof v === "string") after[k] = v.replace(/\r\n/g, "\n");
     if (kind === "event") { after.Dates = fd.getAll("Dates").filter(Boolean); after.Canceled = fd.has("Canceled"); }
+    if (kind === "inductee" && !after["Discord ID"] && !after.Name.trim()) return say("Pick a player, or type a name.", true);
     const image = newImage ? newImage.data : undefined;
-    const back = { staff: "staff", player: "players", event: "events" }[kind];
+    const back = { staff: "staff", player: "players", event: "events", inductee: "inductees" }[kind];
     return run(() => call("save", { kind, before, after, image }), (out) => out.unchanged ? "Nothing was different, so nothing was saved." : `Saved. ${SOON}`, back);
   }
 
@@ -338,6 +364,7 @@
       case "reset-code": return confirm(`Reset the code for ${b.dataset.name}? Check it's really them asking first, such as on a voice call.`) && run(() => call("reset-code", { id }), `${b.dataset.name} will set up a new code next time they open the Admin page.`);
       case "remove-admin": return confirm(`Remove ${b.dataset.name} as an admin?`) && run(() => call("remove-admin", { id }), `${b.dataset.name} is no longer an admin.`);
       case "remove-staff": { const s = D.staff[+b.dataset.key]; return confirm(`Remove ${s.Name} from the staff list? You can undo this from History.`) && run(() => call("save", { kind: "staff", before: s, remove: true }), `Removed ${s.Name}. ${SOON}`, "staff"); }
+      case "remove-inductee": { const r = D.inductees[+b.dataset.key], name = inducteeName(r); return confirm(`Remove ${name} from the Hall of Fame? You can undo this from History.`) && run(() => call("save", { kind: "inductee", before: r, remove: true }), `Removed ${name}. ${SOON}`, "inductees"); }
       case "clear-art": return run(async () => { await call("art", { event: b.dataset.event, team: b.dataset.team }); S.setArt(b.dataset.event, b.dataset.team, ""); }, "Removed the uploaded picture.");
       case "clear-picture": {
         newImage = null;
@@ -351,6 +378,7 @@
     }
   });
   document.addEventListener("change", async (ev) => {
+    if (ev.target.id === "f-player") { document.getElementById("inductee-name").hidden = !!ev.target.value; return; }
     const input = ev.target.closest("[data-pick]");
     const file = input && input.files[0];
     if (!file) return;

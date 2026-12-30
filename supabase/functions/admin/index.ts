@@ -80,12 +80,13 @@ function describe(before: Rec | null, after: Rec | null): string {
   const names = Object.keys(after).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
   return names.length ? `Changed ${names.join(", ")}` : "No changes";
 }
-const titleOf = (kind: string, r: Rec) => kind === "staff" ? r.Name : kind === "player" ? r["Display Name"] : r.Event;
+const titleOf = (kind: string, r: Rec) => kind === "staff" || kind === "inductee" ? r.Name : kind === "player" ? r["Display Name"] : r.Event;
 
 // ---- checking what an admin sent ----
 const EDITABLE: Record<string, [string, number][]> = {
   staff: [["Name", 60], ["Role", 200], ["Socials", 1000], ["Bio", 1000]],
   player: [["Display Name", 60], ["Socials", 1000], ["Other Names Used", 500]],
+  inductee: [["Discord ID", 60], ["Name", 60], ["Year", 4], ["Reason", 1000]],
   event: [["Game", 200], ["Winning Team", 80], ["Runner Up", 80], ["Third Place", 80], ["Notes", 1000], ["Sign Up Link", 500]],
 };
 function cleanAfter(kind: string, before: Rec | null, sent: Rec): Rec {
@@ -94,7 +95,12 @@ function cleanAfter(kind: string, before: Rec | null, sent: Rec): Rec {
   for (const [c, max] of EDITABLE[kind]) after[c] = str(sent[c], c, max);
   if (kind === "staff") str(after.Name, "Name", 60, true);
   if (kind === "player") str(after["Display Name"], "Display Name", 60, true);
-  if ((kind === "staff" || kind === "player") && sent.Picture === "") after.Picture = "";
+  if (kind === "inductee") {
+    if (!after["Discord ID"]) str(after.Name, "Name", 60, true);
+    if (!/^20\d\d$/.test(after.Year)) throw new UserError("The year should look like 2026.");
+    str(after.Reason, "Reason", 1000, true);
+  }
+  if (kind !== "event" && sent.Picture === "") after.Picture = "";
   if (kind === "event") {
     if (!before) { after.Code = str(sent.Code, "Code", 20, true); after.Event = str(sent.Event, "Event name", 60, true); }
     if (/[\/#?%]/.test(after.Code)) throw new UserError("The code can't contain / # ? or %.");
@@ -128,7 +134,7 @@ const recentChanges = () => db.from("admin_changes").select("id, created_at, adm
 // ---- what admins can do ----
 const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
   async load(who) {
-    let data: Rec = { staff: [], players: [], events: [], teams: {} };
+    let data: Rec = { staff: [], players: [], events: [], inductees: [], teams: {} };
     let setupNeeded = false;
     try { data = await (await sheet()).load(); }
     catch (e) { if (e instanceof UserError && e.message === "SETUP") setupNeeded = true; else throw e; }
@@ -154,13 +160,13 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     return { changes: must(await recentChanges() as any) };
   },
 
-  // Add, edit or remove a staff member; edit a player; add or edit an event.
+  // Add, edit or remove a staff member or inductee; edit a player; add or edit an event.
   async save(who, b) {
     const kind = String(b.kind);
     if (!Object.hasOwn(EDITABLE, kind)) throw new UserError("Unknown kind of change.");
     const before = cleanBefore(kind, b.before);
     if (b.remove === true) {
-      if (kind !== "staff" || !before) throw new UserError("Only staff members can be removed here.");
+      if ((kind !== "staff" && kind !== "inductee") || !before) throw new UserError("Only staff members and inductees can be removed here.");
       await (await sheet()).change(kind, before, null);
       await log(who, kind, titleOf(kind, before), "Removed", before, null);
       return { ok: true, record: null };
@@ -169,6 +175,11 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     if (!b.after || typeof b.after !== "object") throw new UserError("Something was missing. Reload and try again.");
     const after = cleanAfter(kind, before, b.after);
     const s = await sheet();
+    if (kind === "inductee" && after["Discord ID"]) {
+      const player = await s.findPlayer(after["Discord ID"]);
+      if (!player) throw new UserError("That player isn't in the sheet any more.", 409);
+      after.Name = player["Display Name"] || after["Discord ID"];
+    }
     if (b.image != null) {
       if (kind === "event") throw new UserError("Event pictures are saved separately.");
       after.Picture = publicUrl(await store("site-pictures", kind, decodeImage(b.image)));

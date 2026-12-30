@@ -13,6 +13,8 @@ export const SPECS: Record<string, Spec> = {
   // Dates and Status are worked out by formulas, so they're never written. Dates live in the Event Days tab.
   // Other tabs only read events down to row 20.
   event: { tab: "Events", range: "Events!A1:Z", key: "Code", cols: ["Code", "Event", "Game", "Winning Team", "Runner Up", "Third Place", "Notes", "Canceled", "Sign Up Link"], bools: ["Canceled"], maxRow: 20, label: "event" },
+  // Hall of Fame. Name is always filled in, even for players, so the sheet is easy to read.
+  inductee: { tab: "Inductees", range: "Inductees!A1:Z", key: "Name", cols: ["Discord ID", "Name", "Year", "Reason", "Picture"], maxRow: 200, label: "inductee" },
 };
 const DAYS = { tab: "Event Days", range: "'Event Days'!A1:C", maxRow: 300 };
 const TEAMS_RANGE = "'Colors Used'!A1:D";
@@ -100,7 +102,7 @@ export class ModSheet {
   }
 
   async load() {
-    const [staff, players, events, days, teams] = await this.ranges([SPECS.staff.range, SPECS.player.range, SPECS.event.range, DAYS.range, TEAMS_RANGE]);
+    const [staff, players, events, days, teams, inductees] = await this.ranges([SPECS.staff.range, SPECS.player.range, SPECS.event.range, DAYS.range, TEAMS_RANGE, SPECS.inductee.range]);
     const list = (kind: string, v: any[][]) => this.parse(kind, v).rows.map((r) => r.rec).filter((r) => r[SPECS[kind].key]);
     const dayRows = this.parseDays(days);
     const teamsByEvent: Record<string, string[]> = {};
@@ -109,7 +111,7 @@ export class ModSheet {
       if (ev && t) { teamsByEvent[ev] ??= []; if (!teamsByEvent[ev].includes(t)) teamsByEvent[ev].push(t); }
     }
     return {
-      staff: list("staff", staff), players: list("player", players),
+      staff: list("staff", staff), players: list("player", players), inductees: list("inductee", inductees),
       events: list("event", events).map((e) => ({ ...e, Dates: ModSheet.datesOf(dayRows, e.Event) })), teams: teamsByEvent,
     };
   }
@@ -147,7 +149,8 @@ export class ModSheet {
     }
     if (after) {
       const clash = withKey(after[spec.key]).some((r) => r.row !== row) || (isEvent && rows.some((r) => r.row !== row && r.rec.Event === after.Event));
-      if (clash) throw new UserError(`There's already a ${spec.label} with that name or code.`, 409);
+      if (clash) throw new UserError(`There's already ${/^[aeiou]/.test(spec.label) ? "an" : "a"} ${spec.label} with that name or code.`, 409);
+      if (kind === "inductee" && after["Discord ID"] && rows.some((r) => r.row !== row && r.rec["Discord ID"] === after["Discord ID"])) throw new UserError("That player is already in the Hall of Fame.", 409);
     }
     for (const c of spec.cols) {
       const v = after ? after[c] : spec.bools?.includes(c) ? false : "";
