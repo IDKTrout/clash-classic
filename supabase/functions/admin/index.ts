@@ -1,0 +1,282 @@
+// The Admin page's service. Every request is checked here: who is logged in, and whether they're on the admin list.
+// The one thing non-admins can do is send in, check or withdraw a picture for their own profile.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { googleToken, ModSheet, Rec, SPECS, UserError } from "./sheets.ts";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
+const ORIGINS = ["https://clashclassic.com", "https://www.clashclassic.com", "http://localhost:8767"];
+const MAX_IMAGE = 2 * 1024 * 1024;
+const DAILY_REQUESTS = 5;
+
+const must = <T>(r: { data: T; error: any }): T => {
+  if (r.error) { console.error(r.error); throw new UserError("The database returned an error. Try again.", 500); }
+  return r.data;
+};
+const str = (v: unknown, name: string, max: number, required = false): string => {
+  if (v != null && typeof v !== "string") throw new UserError(`${name} should be text.`);
+  const s = (v as string ?? "").trim();
+  if (required && !s) throw new UserError(`${name} can't be empty.`);
+  if (s.length > max) throw new UserError(`${name} is too long (${max} characters at most).`);
+  return s;
+};
+
+async function sheet(): Promise<ModSheet> {
+  const raw = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON");
+  if (!raw) throw new UserError("SETUP", 503);
+  let account: any;
+  try { account = JSON.parse(raw); } catch { throw new UserError("The Google key saved in Supabase isn't complete. Paste the whole file again.", 503); }
+  if (!account.client_email || !account.private_key) throw new UserError("The Google key saved in Supabase isn't the right kind of file.", 503);
+  const id = must(await db.from("admin_settings").select("value").eq("key", "mod_sheet_id").single()).value;
+  return new ModSheet(id, () => googleToken(account));
+}
+
+// ---- pictures ----
+function decodeImage(v: unknown): { bytes: Uint8Array; type: string; ext: string } {
+  if (typeof v !== "string" || v.length > MAX_IMAGE * 1.4) throw new UserError("That picture is too big.");
+  let bytes: Uint8Array;
+  try { bytes = Uint8Array.from(atob(v), (c) => c.charCodeAt(0)); } catch { throw new UserError("That picture couldn't be read."); }
+  if (bytes.length > MAX_IMAGE) throw new UserError("That picture is too big.");
+  const at = (i: number, s: string) => [...s].every((c, n) => bytes[i + n] === c.charCodeAt(0));
+  if (at(0, "RIFF") && at(8, "WEBP")) return { bytes, type: "image/webp", ext: "webp" };
+  if (bytes[0] === 0x89 && at(1, "PNG")) return { bytes, type: "image/png", ext: "png" };
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { bytes, type: "image/jpeg", ext: "jpg" };
+  throw new UserError("Pictures need to be PNG, JPG or WebP.");
+}
+async function store(bucket: string, folder: string, img: { bytes: Uint8Array | Blob; type: string; ext: string }): Promise<string> {
+  const path = `${folder}/${crypto.randomUUID()}.${img.ext}`;
+  must(await db.storage.from(bucket).upload(path, img.bytes, { contentType: img.type, cacheControl: "31536000" }) as any);
+  return path;
+}
+const publicUrl = (path: string) => db.storage.from("site-pictures").getPublicUrl(path).data.publicUrl;
+
+// ---- history ----
+type Who = { id: string; name: string; owner: boolean };
+async function log(who: Who, kind: string, target: string, summary: string, before: Rec | null, after: Rec | null) {
+  must(await db.from("admin_changes").insert({ admin_id: who.id, admin_name: who.name, kind, target, summary, before, after }) as any);
+}
+function describe(before: Rec | null, after: Rec | null): string {
+  if (!before) return "Added";
+  if (!after) return "Removed";
+  const names = Object.keys(after).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+  return names.length ? `Changed ${names.join(", ")}` : "No changes";
+}
+const titleOf = (kind: string, r: Rec) => kind === "staff" ? r.Name : kind === "player" ? r["Display Name"] : r.Event;
+
+// ---- checking what an admin sent ----
+const EDITABLE: Record<string, [string, number][]> = {
+  staff: [["Name", 60], ["Role", 200], ["Socials", 1000], ["Bio", 1000]],
+  player: [["Display Name", 60], ["Socials", 1000], ["Other Names Used", 500]],
+  event: [["Game", 200], ["Winning Team", 80], ["Runner Up", 80], ["Third Place", 80], ["Notes", 1000], ["Sign Up Link", 500]],
+};
+function cleanAfter(kind: string, before: Rec | null, sent: Rec): Rec {
+  const after: Rec = {};
+  for (const c of SPECS[kind].cols) after[c] = before ? before[c] : c === "Canceled" ? false : "";
+  for (const [c, max] of EDITABLE[kind]) after[c] = str(sent[c], c, max);
+  if (kind === "staff") str(after.Name, "Name", 60, true);
+  if (kind === "player") str(after["Display Name"], "Display Name", 60, true);
+  if ((kind === "staff" || kind === "player") && sent.Picture === "") after.Picture = "";
+  if (kind === "event") {
+    if (!before) { after.Code = str(sent.Code, "Code", 20, true); after.Event = str(sent.Event, "Event name", 60, true); }
+    if (/[\/#?%]/.test(after.Code)) throw new UserError("The code can't contain / # ? or %.");
+    after.Canceled = sent.Canceled === true;
+    if (after["Sign Up Link"] && !/^https:\/\/\S+$/.test(after["Sign Up Link"])) throw new UserError("The sign-up link should start with https://");
+    const dates = sent.Dates ?? [];
+    if (!Array.isArray(dates) || dates.length > 20 || dates.some((d) => typeof d !== "string" || !/^20\d\d-\d\d-\d\d$/.test(d) || isNaN(Date.parse(d)) || new Date(d).toISOString().slice(0, 10) !== d)) throw new UserError("One of the dates isn't valid.");
+    after.Dates = [...new Set(dates)].sort();
+  }
+  return after;
+}
+function cleanBefore(kind: string, sent: unknown): Rec | null {
+  if (sent == null) return null;
+  if (typeof sent !== "object") throw new UserError("Something was missing. Reload and try again.");
+  const out: Rec = {};
+  for (const c of SPECS[kind].cols) out[c] = c === "Canceled" ? (sent as Rec)[c] === true : str((sent as Rec)[c], c, 5000);
+  if (kind === "event") out.Dates = Array.isArray((sent as Rec).Dates) ? (sent as Rec).Dates.map(String) : [];
+  if (!out[SPECS[kind].key]) throw new UserError("Something was missing. Reload and try again.");
+  return out;
+}
+
+async function setArt(event: string, team: string, url: string | null) {
+  if (url) must(await db.from("site_art").upsert({ event_code: event, team, url, updated_at: new Date().toISOString() }) as any);
+  else must(await db.from("site_art").delete().eq("event_code", event).eq("team", team) as any);
+}
+const getArt = async (event: string, team: string): Promise<string | null> =>
+  (must(await db.from("site_art").select("url").eq("event_code", event).eq("team", team).maybeSingle()) as any)?.url ?? null;
+
+// ---- what admins can do ----
+const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
+  async load(who) {
+    let data: Rec = { staff: [], players: [], events: [], teams: {} };
+    let setupNeeded = false;
+    try { data = await (await sheet()).load(); }
+    catch (e) { if (e instanceof UserError && e.message === "SETUP") setupNeeded = true; else throw e; }
+    const [art, requests, changes, admins] = await Promise.all([
+      db.from("site_art").select("event_code, team, url"),
+      db.from("picture_requests").select("id, discord_id, player_name, path, created_at").eq("status", "pending").order("created_at"),
+      db.from("admin_changes").select("id, created_at, admin_name, kind, target, summary, undone_at, undone_by").order("id", { ascending: false }).limit(50),
+      who.owner ? db.from("admins").select("discord_id, name, is_owner").order("added_at") : Promise.resolve({ data: null, error: null }),
+    ]);
+    const waiting = await Promise.all((must(requests as any) as any[]).map(async ({ path, ...r }) => ({
+      ...r, url: (await db.storage.from("picture-requests").createSignedUrl(path, 3600)).data?.signedUrl ?? "",
+    })));
+    return { ...data, setupNeeded, me: { name: who.name, owner: who.owner }, art: must(art as any), requests: waiting, changes: must(changes as any), admins: must(admins as any) };
+  },
+
+  // Add, edit or remove a staff member; edit a player; add or edit an event.
+  async save(who, b) {
+    const kind = String(b.kind);
+    if (!Object.hasOwn(EDITABLE, kind)) throw new UserError("Unknown kind of change.");
+    const before = cleanBefore(kind, b.before);
+    if (b.remove === true) {
+      if (kind !== "staff" || !before) throw new UserError("Only staff members can be removed here.");
+      await (await sheet()).change(kind, before, null);
+      await log(who, kind, titleOf(kind, before), "Removed", before, null);
+      return { ok: true, record: null };
+    }
+    if (!before && kind === "player") throw new UserError("Players are added in the sheet, with their Discord ID.");
+    if (!b.after || typeof b.after !== "object") throw new UserError("Something was missing. Reload and try again.");
+    const after = cleanAfter(kind, before, b.after);
+    const s = await sheet();
+    if (b.image != null) {
+      if (kind === "event") throw new UserError("Event pictures are saved separately.");
+      after.Picture = publicUrl(await store("site-pictures", kind, decodeImage(b.image)));
+    }
+    if (before && JSON.stringify(before) === JSON.stringify(after)) return { ok: true, record: after, unchanged: true };
+    await s.change(kind, before, after);
+    await log(who, kind, titleOf(kind, after), describe(before, after), before, after);
+    return { ok: true, record: after };
+  },
+
+  // Event logo (no team) or team logo.
+  async art(who, b) {
+    const event = str(b.event, "Event", 20, true), team = str(b.team, "Team", 80);
+    const data = await (await sheet()).load();
+    const ev = data.events.find((e) => e.Code === event);
+    if (!ev) throw new UserError("That event isn't in the sheet.");
+    if (team && !(data.teams[ev.Event] ?? []).includes(team)) throw new UserError("That team isn't listed for this event in the Colors Used tab.");
+    const old = await getArt(event, team);
+    const url = b.image != null ? publicUrl(await store("site-pictures", team ? "teams" : "events", decodeImage(b.image))) : null;
+    if (!url && !old) return { ok: true, url: null };
+    await setArt(event, team, url);
+    await log(who, "art", team ? `${team} (${ev.Event})` : ev.Event, url ? "New picture" : "Removed the uploaded picture", { event, team, url: old }, { event, team, url });
+    return { ok: true, url };
+  },
+
+  async decide(who, b) {
+    const r: any = must(await db.from("picture_requests").select("*").eq("id", Number(b.id)).eq("status", "pending").maybeSingle());
+    if (!r) throw new UserError("That picture was already dealt with.", 409);
+    const decided = { status: b.approve === true ? "approved" : "declined", decided_at: new Date().toISOString(), decided_by: who.name };
+    const s = b.approve === true ? await sheet() : null;
+    // Claim it first, so two admins can't both decide.
+    const claimed: any = must(await db.from("picture_requests").update(decided).eq("id", r.id).eq("status", "pending").select("id"));
+    if (!claimed.length) throw new UserError("That picture was already dealt with.", 409);
+    if (s) {
+      try {
+        const before = await s.findPlayer(r.discord_id);
+        if (!before) throw new UserError("That player isn't in the sheet any more.", 409);
+        const file = must(await db.storage.from("picture-requests").download(r.path) as any) as Blob;
+        const after = { ...before, Picture: publicUrl(await store("site-pictures", "player", { bytes: file, type: file.type, ext: r.path.split(".").pop() })) };
+        await s.change("player", before, after);
+        await log(who, "player", before["Display Name"], "Approved the player's new picture", before, after);
+      } catch (e) {
+        await db.from("picture_requests").update({ status: "pending", decided_at: null, decided_by: null }).eq("id", r.id);
+        throw e;
+      }
+    }
+    await db.storage.from("picture-requests").remove([r.path]);
+    return { ok: true };
+  },
+
+  async undo(who, b) {
+    const c: any = must(await db.from("admin_changes").select("*").eq("id", Number(b.id)).maybeSingle());
+    if (!c || c.kind === "admin") throw new UserError("That change can't be undone.");
+    if (c.undone_at) throw new UserError("That change was already undone.", 409);
+    if (c.kind === "art") {
+      if (await getArt(c.after.event, c.after.team) !== c.after.url) throw new UserError("This picture has been changed again since. Undo the newer change first.", 409);
+      await setArt(c.after.event, c.after.team, c.before.url);
+    } else await (await sheet()).change(c.kind, c.after, c.before);
+    must(await db.from("admin_changes").update({ undone_at: new Date().toISOString(), undone_by: who.name }).eq("id", c.id) as any);
+    return { ok: true };
+  },
+
+  async "add-admin"(who, b) {
+    if (!who.owner) throw new UserError("Only the site owner can change who's an admin.", 403);
+    const id = str(b.id, "Discord ID", 22, true), name = str(b.name, "Name", 60, true);
+    if (!/^\d{15,22}$/.test(id)) throw new UserError("A Discord ID is a long number, like 123456789012345678.");
+    const { error } = await db.from("admins").insert({ discord_id: id, name, added_by: who.name });
+    if (error?.code === "23505") throw new UserError("That person is already an admin.", 409);
+    must({ data: null, error });
+    await log(who, "admin", name, "Added as an admin", null, null);
+    return { ok: true };
+  },
+  async "remove-admin"(who, b) {
+    if (!who.owner) throw new UserError("Only the site owner can change who's an admin.", 403);
+    const gone: any = must(await db.from("admins").delete().eq("discord_id", String(b.id)).eq("is_owner", false).select("name"));
+    if (!gone.length) throw new UserError("That person isn't an admin, or is the owner.");
+    await log(who, "admin", gone[0].name, "Removed as an admin", null, null);
+    return { ok: true };
+  },
+};
+
+// ---- what any logged-in player can do, for their own profile only ----
+const playerActions: Record<string, (id: string, b: Rec) => Promise<unknown>> = {
+  async "my-picture"(id) {
+    const r: any = must(await db.from("picture_requests").select("status, path, created_at").eq("discord_id", id).neq("status", "withdrawn").order("id", { ascending: false }).limit(1).maybeSingle());
+    if (!r) return { status: null };
+    const url = r.status === "pending" ? (await db.storage.from("picture-requests").createSignedUrl(r.path, 3600)).data?.signedUrl : undefined;
+    return { status: r.status, url };
+  },
+  async "send-picture"(id, b) {
+    const img = decodeImage(b.image);
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const { count, error } = await db.from("picture_requests").select("id", { count: "exact", head: true }).eq("discord_id", id).gte("created_at", since);
+    must({ data: null, error });
+    if ((count ?? 0) >= DAILY_REQUESTS) throw new UserError("You've sent a few pictures today. Try again tomorrow.", 429);
+    const player = await (await sheet()).findPlayer(id);
+    if (!player) throw new UserError("You need to have played in a Clash before you can add a picture.", 403);
+    const path = await store("picture-requests", id, img);
+    await playerActions["withdraw-picture"](id, {});
+    const { error: failed } = await db.from("picture_requests").insert({ discord_id: id, player_name: player["Display Name"], path });
+    if (failed) { await db.storage.from("picture-requests").remove([path]); must({ data: null, error: failed }); }
+    return playerActions["my-picture"](id, {});
+  },
+  async "withdraw-picture"(id) {
+    const old: any = must(await db.from("picture_requests").update({ status: "withdrawn", decided_at: new Date().toISOString() }).eq("discord_id", id).eq("status", "pending").select("path"));
+    if (old.length) await db.storage.from("picture-requests").remove(old.map((o: any) => o.path));
+    return { status: null };
+  },
+};
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? "";
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json", "Vary": "Origin",
+    "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS",
+  };
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  if (req.method !== "POST") return reply({ error: "Use POST" }, 405);
+  try {
+    if (Number(req.headers.get("Content-Length") ?? 0) > 4 * 1024 * 1024) throw new UserError("That's too big to send.", 413);
+    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const { data, error } = await db.auth.getUser(token);
+    // identities comes from Discord through Supabase; unlike user_metadata, people can't edit it.
+    const discordId = data?.user?.identities?.find((i) => i.provider === "discord")?.id;
+    if (error || !discordId) throw new UserError("Log in with Discord first.", 401);
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") throw new UserError("Something was missing. Reload and try again.");
+    const action = String(body.action);
+    if (Object.hasOwn(playerActions, action)) return reply(await playerActions[action](discordId, body));
+
+    const admin: any = must(await db.from("admins").select("name, is_owner").eq("discord_id", discordId).maybeSingle());
+    if (!admin) throw new UserError("Only Clash admins can do that.", 403);
+    if (!Object.hasOwn(adminActions, action)) throw new UserError("Unknown action.");
+    return reply(await adminActions[action]({ id: discordId, name: admin.name, owner: admin.is_owner }, body));
+  } catch (e) {
+    if (e instanceof UserError) return reply({ error: e.message === "SETUP" ? "Saving isn't set up yet: the Google key hasn't been added." : e.message }, e.status);
+    console.error(e);
+    return reply({ error: "Something went wrong. Reload and check before trying again." }, 500);
+  }
+});

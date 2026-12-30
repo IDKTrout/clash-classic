@@ -1,6 +1,6 @@
 /* Clash Classic site logic. Reads the public Google Sheet and renders the pages.
    Pages: #/  #/leaderboards/<game>/<event>  #/players  #/player/<discordId>
-          #/events  #/event/<code>                                              */
+          #/events  #/event/<code>  #/admin (see admin.js)                      */
 (function () {
   "use strict";
   const CFG = window.CLASH_CONFIG || {};
@@ -111,7 +111,21 @@
     return body.filter((r) => r.some((c) => c !== "")).map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] ?? "").trim()])));
   };
 
-  // ---------- social links ----------
+  // ---------- pictures and social links ----------
+  // A picture can be a Google Drive share link, any https image link, or a file name in the given assets folder.
+  function pictureUrl(text, folder) {
+    const t = (text || "").trim();
+    if (!t) return "";
+    const drive = /^https:\/\/drive\.google\.com\//i.test(t) && (t.match(/\/d\/([\w-]+)/) || t.match(/[?&]id=([\w-]+)/));
+    if (drive) return `https://lh3.googleusercontent.com/d/${drive[1]}=w400`;
+    if (/^https:\/\//i.test(t)) return t;
+    return /^[\w .-]+$/.test(t) ? `assets/${folder}/${encodeURIComponent(t)}` : "";
+  }
+  // Round picture with the person's first initial behind it, which shows when there's no picture.
+  function photo(name, picture, folder) {
+    const src = pictureUrl(picture, folder);
+    return `<div class="photo"><span aria-hidden="true">${esc(([...String(name)][0] || "").toUpperCase())}</span>${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</div>`;
+  }
   const SOCIAL_SITES = { "twitch.tv": "Twitch", "youtube.com": "YouTube", "youtu.be": "YouTube", "x.com": "X", "twitter.com": "X", "tiktok.com": "TikTok", "instagram.com": "Instagram", "bsky.app": "Bluesky", "discord.gg": "Discord", "discord.com": "Discord", "facebook.com": "Facebook", "threads.net": "Threads", "threads.com": "Threads", "kick.com": "Kick", "linktr.ee": "Linktree", "github.com": "GitHub" };
   // Links become named buttons; anything else is shown as plain text.
   function socialLinks(items) {
@@ -138,6 +152,7 @@
     ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true } })
     : null;
   let me = null; // { id, name, username } of the logged-in Discord user
+  let isAdmin = false; // only shows or hides the Admin link; the server checks every change
 
   function readUser(user) {
     if (!user) return null;
@@ -158,7 +173,7 @@
   }
   async function logout() {
     if (sb) await sb.auth.signOut();
-    me = null; renderAuth(); route();
+    me = null; isAdmin = false; if (window.ClashAdmin) window.ClashAdmin.reset(); renderAuth(); route();
   }
   function alertBox(msg) {
     const div = document.createElement("div");
@@ -171,7 +186,7 @@
     if (!slot) return;
     if (!sb) { slot.innerHTML = ""; return; }
     slot.innerHTML = me
-      ? `<a href="#/me" data-nav="me">My profile</a><button class="nav-logout" type="button" data-action="logout">Log out</button>`
+      ? `${isAdmin ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}<a href="#/me" data-nav="me">My profile</a><button class="nav-logout" type="button" data-action="logout">Log out</button>`
       : `<button class="nav-login" type="button" data-action="login">Log in with Discord</button>`;
   }
 
@@ -240,7 +255,7 @@
 
     m.players = new Map();
     toObjects(raw.Players).forEach((p) => m.players.set(p["Discord ID"], {
-      id: p["Discord ID"], name: p["Display Name"] || p["Discord ID"], socials: p.Socials,
+      id: p["Discord ID"], name: p["Display Name"] || p["Discord ID"], socials: p.Socials, picture: p.Picture || "",
       aliases: p["Other Names Used"], appearances: num(p["Events Played"]) || 0, wins: 0, eventsWon: [], eventsPlayed: [],
     }));
     toObjects(raw.PlayerRecords).forEach((r) => {
@@ -292,11 +307,32 @@
   // Event and team pictures, listed in assets/art.js. No picture = "" (the page falls back to text and dots).
   const ART = window.CLASH_ART || {};
   const ART_VERSION = ((document.querySelector('script[src*="app.js"]') || {}).src || "").split("?")[1] || "";
-  const artUrl = (file) => `assets/${file}${ART_VERSION ? "?" + ART_VERSION : ""}`;
+  const artUrl = (file) => /^https:/.test(file) ? file : `assets/${file}${ART_VERSION ? "?" + ART_VERSION : ""}`;
+  // Pictures uploaded from the Admin page take the place of the built-in ones.
+  const BUILT_IN = { events: { ...ART.events }, teams: Object.fromEntries(Object.entries(ART.teams || {}).map(([k, v]) => [k, { ...v }])) };
+  const teamKey = (list, team) => Object.keys(list || {}).find((k) => slug(k) === slug(team));
+  function builtInArt(code, team) {
+    const list = BUILT_IN.teams[code] || {};
+    const file = team ? list[teamKey(list, team)] : BUILT_IN.events[code];
+    return file ? artUrl(file) : "";
+  }
+  function setArt(code, team, url) {
+    ART.events = ART.events || {}; ART.teams = ART.teams || {};
+    const list = team ? (ART.teams[code] = ART.teams[code] || {}) : ART.events;
+    const key = team ? teamKey(list, team) || team : code;
+    const was = team ? (BUILT_IN.teams[code] || {})[key] : BUILT_IN.events[code];
+    if (url || was) list[key] = url || was; else delete list[key];
+  }
+  // If this can't be reached in a few seconds, the built-in pictures are used.
+  async function loadArt() {
+    if (!sb) return;
+    const ask = sb.from("site_art").select("event_code, team, url").then(({ data }) => (data || []).forEach((a) => setArt(a.event_code, a.team, a.url)));
+    await Promise.race([ask, new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+  }
   const codeOf = (event) => (M.eventByName.get(event) || {}).code;
   function teamArt(event, team) {
     const list = (ART.teams || {})[codeOf(event)] || {};
-    const key = Object.keys(list).find((k) => slug(k) === slug(team));
+    const key = teamKey(list, team);
     return key ? artUrl(list[key]) : "";
   }
   function eventLogo(e) {
@@ -311,6 +347,7 @@
     if (!file) return;
     try {
       const img = new Image();
+      img.crossOrigin = "anonymous";
       img.src = artUrl(file);
       await img.decode();
       const c = document.createElement("canvas");
@@ -637,9 +674,15 @@
     return `
       <section class="profile-head">
         <a class="muted" href="#/players">← All players</a>
-        <h1>${esc(p.name)}</h1>
-        ${p.aliases ? `<div class="aka">Also played as ${esc(p.aliases)}</div>` : ""}
-        ${p.socials ? `<div class="muted">Socials: ${esc(p.socials)}</div>` : ""}
+        <div class="profile-id">
+          ${photo(p.name, p.picture, "players")}
+          <div class="profile-text">
+            <h1>${esc(p.name)}</h1>
+            ${p.aliases ? `<div class="aka">Also played as ${esc(p.aliases)}</div>` : ""}
+            ${p.socials ? `<div class="muted">Socials: ${esc(p.socials)}</div>` : ""}
+          </div>
+        </div>
+        ${me && me.id === id ? '<div id="my-picture"></div>' : ""}
       </section>
       <section class="stat-row">
         <div class="card stat"><div class="value num">${p.appearances}</div><div class="label">Events played</div></div>
@@ -725,7 +768,20 @@
       </section>`;
   }
 
+  // A picture that won't load is removed, leaving the person's initial.
+  function watchPhotos() {
+    document.querySelectorAll(".photo img").forEach((img) => img.addEventListener("error", () => img.remove()));
+  }
+  // What admin.js uses from this file.
+  window.ClashSite = { CFG, sb, esc, photo, watchPhotos, formatDates, builtInArt, setArt, me: () => me };
+
   // ---------- router ----------
+  function markNav() {
+    const [page = "home", id] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+    const ownProfile = me && page === "player" && id === me.id;
+    const navKey = ownProfile ? "me" : ({ player: "players", event: "events", "": "home" }[page] || page);
+    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === navKey));
+  }
   function route() {
     if (!M) return;
     const parts = (location.hash.replace(/^#\/?/, "") || "").split("/").map(decodeURIComponent);
@@ -738,15 +794,19 @@
       case "events": html = pageEvents(); break;
       case "event": html = pageEvent(parts[1]); break;
       case "me": html = pageMe(); break;
+      case "admin": html = '<div id="admin"></div>'; break;
       default: html = pageHome();
     }
     app.innerHTML = html;
-    const ownProfile = me && page === "player" && parts[1] === me.id;
-    const navKey = ownProfile ? "me" : ({ player: "players", event: "events" }[page] || page);
-    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === navKey));
+    markNav();
     window.scrollTo(0, 0);
     fillSignupInfo();
     if (document.querySelector(".hero")) tintHome();
+
+    watchPhotos();
+    const adminBox = document.getElementById("admin"), mineBox = document.getElementById("my-picture");
+    if (adminBox) window.ClashAdmin.open(adminBox);
+    if (mineBox) window.ClashAdmin.myPicture(mineBox);
 
     if (page === "players") {
       renderPlayerGrid();
@@ -781,11 +841,16 @@
       const changed = (next && next.id) !== (me && me.id);
       me = next;
       if (event === "SIGNED_IN" && changed) afterLogin();
-      if (changed) { renderAuth(); route(); }
+      if (changed) {
+        isAdmin = false; if (window.ClashAdmin) window.ClashAdmin.reset();
+        renderAuth(); route();
+        // Asked a moment later because Supabase can't take questions from inside this callback.
+        if (me) setTimeout(() => sb.rpc("is_admin").then(({ data }) => { if (data === true && me) { isAdmin = true; renderAuth(); markNav(); } }), 0);
+      }
     });
   }
 
-  load().then((m) => {
+  Promise.all([load(), loadArt()]).then(([m]) => {
     M = m;
     const next = nextEvent();
     if (next && next.signupUrl) { const a = document.getElementById("nav-signup"); a.href = `#/event/${encodeURIComponent(next.code)}`; a.hidden = false; }

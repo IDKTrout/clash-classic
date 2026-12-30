@@ -32,7 +32,7 @@ jobs:
       - name: Collect the site files
         run: |
           mkdir _site
-          cp -r index.html app.js config.js site.css theme.css assets _site/
+          cp -r index.html app.js admin.js config.js site.css theme.css assets _site/
           if [ -f CNAME ]; then cp CNAME _site/; fi
 
       - uses: actions/configure-pages@v5
