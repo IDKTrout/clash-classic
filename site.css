@@ -285,3 +285,4 @@ a.admin-row:hover { border-color: var(--accent); }
 .my-picture > div:last-child { display: grid; gap: 8px; }
 .code-qr { width: 200px; height: 200px; padding: 10px; background: #fff; border-radius: var(--radius-sm); }
 .code-key { overflow-wrap: anywhere; color: var(--text); }
+.admin-row .muted strong { color: var(--text); font-weight: 700; }

@@ -233,7 +233,7 @@
 
   function historyRows() {
     if (!D.changes.length) return `<p class="muted">No changes yet. Everything saved from this page is listed here.</p>`;
-    return `<section class="admin-list">${D.changes.map((c) => `<div class="card admin-row"><span><b>${esc(c.target)}</b><span class="muted">${esc(c.summary)} · ${esc(c.admin_name)}, ${esc(when(c.created_at))}${c.undone_at ? ` · Undone by ${esc(c.undone_by)}` : ""}</span></span>
+    return `<section class="admin-list">${D.changes.map((c) => `<div class="card admin-row"><span><b>${esc(c.target)}</b><span class="muted">${esc(c.summary)} · <strong>${esc(c.admin_name)}</strong>, ${esc(when(c.created_at))}${c.undone_at ? ` · Undone by <strong>${esc(c.undone_by)}</strong>` : ""}</span></span>
       ${c.undone_at || c.kind === "admin" ? "" : `<button class="btn btn-small" type="button" data-admin="undo" data-id="${c.id}" aria-label="Undo: ${esc(c.summary)}, ${esc(c.target)}">Undo</button>`}</div>`).join("")}</section>`;
   }
   function drawAdmins() {
