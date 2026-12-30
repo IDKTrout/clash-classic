@@ -285,6 +285,43 @@
     const file = (ART.events || {})[e.code];
     return file ? `<img class="event-logo" src="${esc(artUrl(file))}" alt="" onerror="this.remove()">` : "";
   }
+  // The home page glow, main button and link take their colour from the next event's logo (most vivid pixels count most).
+  // No upcoming event or no logo: it stays the theme's accent colour.
+  async function tintHome() {
+    const next = nextEvent();
+    const file = next && (ART.events || {})[next.code];
+    if (!file) return;
+    try {
+      const img = new Image();
+      img.src = artUrl(file);
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = 60; c.height = 30;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, 60, 30);
+      const px = ctx.getImageData(0, 0, 60, 30).data;
+      let r = 0, g = 0, b = 0, total = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const w = (px[i + 3] / 255) * (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2])) ** 2;
+        r += px[i] * w; g += px[i + 1] * w; b += px[i + 2] * w; total += w;
+      }
+      const hero = document.querySelector(".hero");
+      if (!hero || !total) return;
+      const rgb = [r, g, b].map((v) => Math.round(v / total));
+      // Button text: white or dark, whichever is easier to read on this colour.
+      const lightness = (c) => {
+        const [lr, lg, lb] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+      };
+      hero.style.setProperty("--glow", `rgb(${rgb.join(" ")})`);
+      hero.style.setProperty("--glow-ink", lightness(rgb) > 0.18 ? "var(--accent-ink)" : "#fff");
+      // Links are thin text on the dark page, so they get a brighter version of the colour.
+      let bright = rgb.map((v) => (v * 255) / Math.max(...rgb));
+      while (lightness(bright) < 0.22) bright = bright.map((v) => v + (255 - v) * 0.05);
+      const link = document.querySelector(".home-link");
+      if (link) link.style.color = `rgb(${bright.map(Math.round).join(" ")})`;
+    } catch (e) { /* picture didn't load: keep the default colour */ }
+  }
   // Small mark beside a team name: its logo if there is one, otherwise the colour dot.
   function teamMark(event, team) {
     const src = teamArt(event, team);
@@ -466,7 +503,7 @@
       </section>
 
       <section class="section">
-        <div class="section-head"><h2>All-time leaders</h2><a href="#/leaderboards">All leaderboards →</a></div>
+        <div class="section-head"><h2>All-time leaders</h2><a class="home-link" href="#/leaderboards">All leaderboards →</a></div>
         <div class="lb-grid">${featured}</div>
       </section>`;
   }
@@ -690,6 +727,7 @@
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === navKey));
     window.scrollTo(0, 0);
     fillSignupInfo();
+    if (document.querySelector(".hero")) tintHome();
 
     if (page === "players") {
       renderPlayerGrid();

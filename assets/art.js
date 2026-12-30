@@ -44,6 +44,14 @@ window.CLASH_ART = {
       "The Replacements": "teams/cc7-the-replacements.webp",
       "Vibe Maxing": "teams/cc7-vibe-maxing.webp",
     },
+    "CC8": {
+      "1. Spit Or Swallow": "teams/cc8-spit-or-swallow.webp",
+      "2. Doms Cannon Fodder": "teams/cc8-doms-cannon-fodder.webp",
+      "3. Jubilee's Left Sock": "teams/cc8-jubilee-s-left-sock.webp",
+      "4 The Silliest of Goobers": "teams/cc8-the-silliest-of-goobers.webp",
+      "5. Host Will Meow": "teams/cc8-host-will-meow.webp",
+      "6. Jeff Hate Squad": "teams/cc8-jeff-hate-squad.webp",
+    },
     "A Mini": {
       "Porosnax Cartel": "teams/a-mini-porosnax-cartel.webp",
       "Setts Footrests": "teams/a-mini-setts-footrests.webp",
