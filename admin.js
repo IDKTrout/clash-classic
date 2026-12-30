@@ -1,5 +1,6 @@
 /* The Admin page (#/admin) and the "Your picture" box on a player's own profile.
-   Nothing here decides who is an admin: the "admin" service in Supabase checks every request. */
+   Nothing here decides who is an admin: the "admin" service in Supabase checks every request,
+   including that this login has entered a code from an authenticator app. */
 (function () {
   "use strict";
   const S = window.ClashSite;
@@ -18,7 +19,7 @@
       });
     } catch (e) { throw new Error("Couldn't reach the server. Check your connection and try again."); }
     const out = await res.json().catch(() => ({}));
-    if (!res.ok || out.error) throw new Error(out.error || `The server returned an error (${res.status}).`);
+    if (!res.ok || out.error) throw Object.assign(new Error(out.error || `The server returned an error (${res.status}).`), { need: out.need });
     return out;
   }
 
@@ -55,6 +56,7 @@
 
   async function open(el) {
     root = el;
+    if (window.top !== window.self) { root.innerHTML = `<p class="muted">Open clashclassic.com in its own tab to use the Admin page.</p>`; return; }
     if (!sb) { root.innerHTML = `<p class="muted">Discord login isn't set up on this site yet.</p>`; return; }
     if (!S.me()) {
       root.innerHTML = `<section class="profile-head"><h1>Admin</h1><p class="muted">Log in with Discord to use the Admin page.</p><div><button class="btn btn-primary btn-discord" type="button" data-action="login">Log in with Discord</button></div></section>`;
@@ -67,12 +69,61 @@
   async function refresh() {
     try { D = await call("load"); } catch (e) {
       D = null;
+      if (e.need === "code") return gate(e.message, refresh);
       if (root.isConnected) root.innerHTML = `<section class="profile-head"><h1>Admin</h1><p class="muted">${esc(e.message)}</p></section>`;
       return;
     }
     if (root.isConnected && /^#\/admin/.test(location.hash)) draw();
   }
-  function reset() { D = null; newImage = null; note = null; }
+  function reset() { D = null; newImage = null; note = null; step = null; }
+
+  // ---------- the code from an authenticator app ----------
+  let step = null; // { factorId, next } while a code is being asked for
+  const gateBox = (inner) => { if (root.isConnected) root.innerHTML = `<section class="section"><h1>Admin</h1><p class="notice bad" id="admin-note" role="status" hidden></p>${inner}</section>`; };
+  const codeField = `<div class="field"><label for="f-code">6-digit code</label><input id="f-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></div>`;
+  async function gate(message, next) {
+    const { data, error } = await sb.auth.mfa.listFactors();
+    if (error) return gateBox(`<p class="muted">Couldn't check your login. Reload and try again.</p>`);
+    const ready = data.totp.find((f) => f.status === "verified");
+    step = { factorId: ready && ready.id, next };
+    if (!ready) return gateBox(`<div class="card admin-form"><h2>Protect your admin login</h2>
+        <p>Admins need a second step, so a stolen Discord login isn't enough to change the site. You'll need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or Authy.</p>
+        <div class="form-actions"><button class="btn btn-primary" type="button" data-admin="setup-code">Set it up</button></div></div>`);
+    gateBox(`<form class="card admin-form" data-form="code"><h2>Enter your code</h2><p>${esc(message)}</p>${codeField}
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Continue</button></div>
+      <span class="hint">Lost your phone? Ask the site owner to reset your code.</span></form>`);
+    const input = document.getElementById("f-code"); if (input) input.focus();
+  }
+  async function setupCode() {
+    root.inert = true;
+    try {
+      const { data: had, error: failed } = await sb.auth.mfa.listFactors();
+      if (failed) throw failed;
+      // Clear any setup that was started but never finished.
+      for (const f of had.all.filter((f) => f.status !== "verified")) await sb.auth.mfa.unenroll({ factorId: f.id });
+      const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Clash Admin", issuer: "Clash Classic" });
+      if (error) throw error;
+      step.factorId = data.id;
+      const qr = "data:image/svg+xml," + encodeURIComponent(data.totp.qr_code.replace(/^data:image\/svg\+xml;utf-8,/, ""));
+      gateBox(`<form class="card admin-form" data-form="code"><h2>Set up your authenticator app</h2>
+        <p>1. In the app, add an account and scan this:</p><img class="code-qr" src="${esc(qr)}" alt="QR code for your authenticator app">
+        <p class="hint">Can't scan it? Type this key into the app instead: <code class="code-key">${esc(data.totp.secret)}</code></p>
+        <p>2. Enter the 6-digit code the app shows. Don't share the QR code or key with anyone.</p>${codeField}
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Finish setup</button></div></form>`);
+    } catch (e) { say(`Couldn't start the setup: ${e.message}`, true); }
+    finally { root.inert = false; }
+  }
+  async function checkCode(typed) {
+    const { factorId, next } = step;
+    root.inert = true;
+    try {
+      const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: typed.replace(/\s/g, "") });
+      if (error) { say("That code didn't work. Codes change every 30 seconds, so try the newest one.", true); return; }
+      step = null;
+      root.innerHTML = `<div class="loading">Loading the Admin page…</div>`;
+      await next();
+    } finally { root.inert = false; }
+  }
 
   function draw() {
     const [tab = "", key] = where();
@@ -108,8 +159,11 @@
       note = message;
       await refresh();
       if (next && D) { note = message; go(next); }
-    } catch (e) { say(e.message, true); }
-    finally { root.inert = false; }
+    } catch (e) {
+      // Ask for a code, then carry on with the same save.
+      if (e.need === "code") gate(e.message, () => run(work, done, next));
+      else { if (!document.getElementById("admin-note") && D) draw(); say(e.message, true); }
+    } finally { root.inert = false; }
   }
   const SOON = "It shows on the site within a few minutes.";
 
@@ -152,7 +206,7 @@
   }
   function drawAdmins() {
     if (!D.me.owner) return "";
-    return `<section class="admin-list">${D.admins.map((a) => `<div class="card admin-row"><span><b>${esc(a.name)}</b><span class="muted">${a.is_owner ? "Owner" : "Admin"} · ${esc(a.discord_id)}</span></span>${a.is_owner ? "" : `<button class="btn btn-small" type="button" data-admin="remove-admin" data-id="${esc(a.discord_id)}" data-name="${esc(a.name)}">Remove</button>`}</div>`).join("")}</section>
+    return `<section class="admin-list">${D.admins.map((a) => `<div class="card admin-row"><span><b>${esc(a.name)}</b><span class="muted">${a.is_owner ? "Owner" : "Admin"} · ${a.has_code ? "Code app set up" : "Code app not set up yet"} · ${esc(a.discord_id)}</span></span>${a.is_owner ? "" : `${a.has_code ? `<button class="btn btn-small" type="button" data-admin="reset-code" data-id="${esc(a.discord_id)}" data-name="${esc(a.name)}">Reset code</button>` : ""}<button class="btn btn-small" type="button" data-admin="remove-admin" data-id="${esc(a.discord_id)}" data-name="${esc(a.name)}">Remove</button>`}</div>`).join("")}</section>
       <form class="card admin-form" data-form="admin"><h2>Add an admin</h2>
         ${field("Name", "name", "", { required: true, max: 60 })}
         ${field("Discord ID", "id", "", { required: true, max: 22, hint: "In Discord: Settings > Advanced > turn on Developer Mode. Then right-click the person and choose Copy User ID." })}
@@ -225,6 +279,7 @@
 
   async function submit(form) {
     const kind = form.dataset.form, key = form.dataset.key, fd = new FormData(form);
+    if (kind === "code") return checkCode(fd.get("code"));
     if (kind === "admin") return run(() => call("add-admin", { id: fd.get("id"), name: fd.get("name") }), `${fd.get("name").trim()} is now an admin.`);
     const before = key === "new" ? null : kind === "staff" ? D.staff[+key] : kind === "player" ? D.players.find((p) => p["Discord ID"] === key) : D.events.find((e) => e.Code === key);
     const after = { ...(before || {}) };
@@ -247,6 +302,8 @@
       case "approve": return run(() => call("decide", { id, approve: true }), `Approved. ${SOON}`);
       case "decline": return run(() => call("decide", { id, approve: false }), "Declined. The player can send a different one.");
       case "undo": return run(() => call("undo", { id }), `Undone. ${SOON}`);
+      case "setup-code": return setupCode();
+      case "reset-code": return confirm(`Reset the code for ${b.dataset.name}? Check it's really them asking first, such as on a voice call.`) && run(() => call("reset-code", { id }), `${b.dataset.name} will set up a new code next time they open the Admin page.`);
       case "remove-admin": return confirm(`Remove ${b.dataset.name} as an admin?`) && run(() => call("remove-admin", { id }), `${b.dataset.name} is no longer an admin.`);
       case "remove-staff": { const s = D.staff[+b.dataset.key]; return confirm(`Remove ${s.Name} from the staff list? You can undo this from History.`) && run(() => call("save", { kind: "staff", before: s, remove: true }), `Removed ${s.Name}. ${SOON}`, "staff"); }
       case "clear-art": return run(async () => { await call("art", { event: b.dataset.event, team: b.dataset.team }); S.setArt(b.dataset.event, b.dataset.team, ""); }, "Removed the uploaded picture.");

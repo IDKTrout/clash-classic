@@ -1,13 +1,18 @@
-// The Admin page's service. Every request is checked here: who is logged in, and whether they're on the admin list.
+// The Admin page's service. Every request is checked here: who is logged in, whether they're on the admin list,
+// and whether they've entered a code from their authenticator app.
 // The one thing non-admins can do is send in, check or withdraw a picture for their own profile.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { googleToken, ModSheet, Rec, SPECS, UserError } from "./sheets.ts";
+import { googleToken, ModSheet, type Rec, SPECS, UserError } from "./sheets.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const ORIGINS = ["https://clashclassic.com", "https://www.clashclassic.com", "http://localhost:8767"];
 const MAX_IMAGE = 2 * 1024 * 1024;
 const DAILY_REQUESTS = 5;
+const CODE_HOURS = 12;     // how long one authenticator code lasts
+const FRESH_MINUTES = 10;  // changing who's an admin needs a code this recent
+const HOURLY_CHANGES = 100; // per admin, so a hijacked login can't rewrite everything at once
+const OWNER_ONLY = ["add-admin", "remove-admin", "reset-code"];
 
 const must = <T>(r: { data: T; error: any }): T => {
   if (r.error) { console.error(r.error); throw new UserError("The database returned an error. Try again.", 500); }
@@ -29,6 +34,20 @@ async function sheet(): Promise<ModSheet> {
   if (!account.client_email || !account.private_key) throw new UserError("The Google key saved in Supabase isn't the right kind of file.", 503);
   const id = must(await db.from("admin_settings").select("value").eq("key", "mod_sheet_id").single()).value;
   return new ModSheet(id, () => googleToken(account));
+}
+
+// ---- the second step: a code from an authenticator app ----
+// Only call this with a token Supabase has already confirmed is real.
+export function checkCode(token: string, action: string, now = Date.now()) {
+  let claims: any = {};
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), (c) => c.charCodeAt(0))));
+  } catch { /* treated as no code */ }
+  const times = (Array.isArray(claims.amr) ? claims.amr : []).filter((m: any) => m?.method === "totp").map((m: any) => Number(m.timestamp) * 1000).filter((t: number) => t > 0);
+  const minutes = times.length ? (now - Math.max(...times)) / 60000 : Infinity;
+  if (claims.aal !== "aal2" || !(minutes < CODE_HOURS * 60)) throw new UserError("Enter the code from your authenticator app.", 403, "code");
+  if (OWNER_ONLY.includes(action) && !(minutes < FRESH_MINUTES)) throw new UserError("Changing who's an admin needs a new code from your authenticator app.", 403, "code");
 }
 
 // ---- pictures ----
@@ -117,10 +136,15 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
       db.from("admin_changes").select("id, created_at, admin_name, kind, target, summary, undone_at, undone_by").order("id", { ascending: false }).limit(50),
       who.owner ? db.from("admins").select("discord_id, name, is_owner").order("added_at") : Promise.resolve({ data: null, error: null }),
     ]);
+    const list = must(admins as any) as any[] | null;
+    if (list) {
+      const codes = must(await db.rpc("admin_code_status")) as any[];
+      for (const a of list) a.has_code = codes.some((c) => c.discord_id === a.discord_id && c.has_code);
+    }
     const waiting = await Promise.all((must(requests as any) as any[]).map(async ({ path, ...r }) => ({
       ...r, url: (await db.storage.from("picture-requests").createSignedUrl(path, 3600)).data?.signedUrl ?? "",
     })));
-    return { ...data, setupNeeded, me: { name: who.name, owner: who.owner }, art: must(art as any), requests: waiting, changes: must(changes as any), admins: must(admins as any) };
+    return { ...data, setupNeeded, me: { name: who.name, owner: who.owner }, art: must(art as any), requests: waiting, changes: must(changes as any), admins: list };
   },
 
   // Add, edit or remove a staff member; edit a player; add or edit an event.
@@ -217,6 +241,19 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     await log(who, "admin", gone[0].name, "Removed as an admin", null, null);
     return { ok: true };
   },
+  // For an admin who lost their phone: they set up a new code the next time they open the Admin page.
+  async "reset-code"(who, b) {
+    if (!who.owner) throw new UserError("Only the site owner can reset someone's code.", 403);
+    const id = String(b.id);
+    if (id === who.id) throw new UserError("You can't reset your own code here.");
+    const person = (must(await db.rpc("admin_code_status")) as any[]).find((a) => a.discord_id === id);
+    if (!person?.user_id) throw new UserError("That person hasn't logged in to the site yet.");
+    const { factors } = must(await db.auth.admin.mfa.listFactors({ userId: person.user_id }) as any) as any;
+    for (const f of factors) must(await db.auth.admin.mfa.deleteFactor({ userId: person.user_id, id: f.id }) as any);
+    const row: any = must(await db.from("admins").select("name").eq("discord_id", id).single());
+    await log(who, "admin", row.name, "Reset their authenticator code", null, null);
+    return { ok: true };
+  },
 };
 
 // ---- what any logged-in player can do, for their own profile only ----
@@ -251,7 +288,7 @@ const playerActions: Record<string, (id: string, b: Rec) => Promise<unknown>> = 
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin") ?? "";
   const headers: Record<string, string> = {
-    "Content-Type": "application/json", "Vary": "Origin",
+    "Content-Type": "application/json", "Vary": "Origin", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
     "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
     "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS",
   };
@@ -265,7 +302,10 @@ Deno.serve(async (req) => {
     // identities comes from Discord through Supabase; unlike user_metadata, people can't edit it.
     const discordId = data?.user?.identities?.find((i) => i.provider === "discord")?.id;
     if (error || !discordId) throw new UserError("Log in with Discord first.", 401);
-    const body = await req.json().catch(() => null);
+    const raw = await req.text();
+    if (raw.length > 4 * 1024 * 1024) throw new UserError("That's too big to send.", 413);
+    let body: any = null;
+    try { body = JSON.parse(raw); } catch { /* answered below */ }
     if (!body || typeof body !== "object") throw new UserError("Something was missing. Reload and try again.");
     const action = String(body.action);
     if (Object.hasOwn(playerActions, action)) return reply(await playerActions[action](discordId, body));
@@ -273,9 +313,15 @@ Deno.serve(async (req) => {
     const admin: any = must(await db.from("admins").select("name, is_owner").eq("discord_id", discordId).maybeSingle());
     if (!admin) throw new UserError("Only Clash admins can do that.", 403);
     if (!Object.hasOwn(adminActions, action)) throw new UserError("Unknown action.");
+    checkCode(token, action);
+    if (["save", "art", "decide"].includes(action)) {
+      const { count, error: failed } = await db.from("admin_changes").select("id", { count: "exact", head: true }).eq("admin_id", discordId).gte("created_at", new Date(Date.now() - 3600000).toISOString());
+      must({ data: null, error: failed });
+      if ((count ?? 0) >= HOURLY_CHANGES) throw new UserError("That's a lot of changes in one hour. Take a break and try again later.", 429);
+    }
     return reply(await adminActions[action]({ id: discordId, name: admin.name, owner: admin.is_owner }, body));
   } catch (e) {
-    if (e instanceof UserError) return reply({ error: e.message === "SETUP" ? "Saving isn't set up yet: the Google key hasn't been added." : e.message }, e.status);
+    if (e instanceof UserError) return reply({ error: e.message === "SETUP" ? "Saving isn't set up yet: the Google key hasn't been added." : e.message, need: e.need }, e.status);
     console.error(e);
     return reply({ error: "Something went wrong. Reload and check before trying again." }, 500);
   }

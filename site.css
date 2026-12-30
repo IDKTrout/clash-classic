@@ -283,3 +283,5 @@ a.admin-row:hover { border-color: var(--accent); }
 .art-pic img { max-width: 100%; max-height: 94px; object-fit: contain; }
 .my-picture { display: flex; gap: 14px; align-items: center; padding: 14px; max-width: 640px; }
 .my-picture > div:last-child { display: grid; gap: 8px; }
+.code-qr { width: 200px; height: 200px; padding: 10px; background: #fff; border-radius: var(--radius-sm); }
+.code-key { overflow-wrap: anywhere; color: var(--text); }

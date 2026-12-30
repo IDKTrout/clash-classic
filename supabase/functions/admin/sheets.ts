@@ -1,8 +1,8 @@
 // Reads and writes the mod sheet for the Admin page.
 // Columns are found by their heading, and only the columns listed here are ever written.
 export class UserError extends Error {
-  status: number;
-  constructor(message: string, status = 400) { super(message); this.status = status; }
+  status: number; need?: string;
+  constructor(message: string, status = 400, need?: string) { super(message); this.status = status; this.need = need; }
 }
 export type Rec = Record<string, any>;
 type Spec = { tab: string; range: string; key: string; cols: string[]; bools?: string[]; maxRow: number; label: string };

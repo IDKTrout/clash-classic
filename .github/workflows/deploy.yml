@@ -24,7 +24,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, pinned so it can't be swapped
+        with:
+          persist-credentials: false
 
       - name: Stamp file versions
         run: sed -i "s/?v=dev/?v=${GITHUB_SHA::8}/g" index.html
@@ -32,10 +34,10 @@ jobs:
       - name: Collect the site files
         run: |
           mkdir _site
-          cp -r index.html app.js admin.js config.js site.css theme.css assets _site/
+          cp -r index.html app.js admin.js config.js site.css theme.css assets vendor _site/
           if [ -f CNAME ]; then cp CNAME _site/; fi
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

@@ -242,7 +242,7 @@
     m.events = toObjects(raw.Events).map((e, i) => ({
       order: i, code: e.Code, name: e.Event, games: splitList(e.Game).map(normGame), dates: formatDates(e.Dates),
       status: e.Status, winner: e["Winning Team"], notes: e.Notes, canceled: isTrue(e.Canceled),
-      runnerUp: e["Runner Up"] || "", third: e["Third Place"] || "", signupUrl: e["Sign Up Link"] || "",
+      runnerUp: e["Runner Up"] || "", third: e["Third Place"] || "", signupUrl: /^https:\/\//i.test(e["Sign Up Link"] || "") ? e["Sign Up Link"] : "",
     }));
     // 1 = champions, 2 = runner up, 3 = third place, 0 = no placement.
     m.placement = (eventName, team) => {
@@ -337,7 +337,7 @@
   }
   function eventLogo(e) {
     const file = (ART.events || {})[e.code];
-    return file ? `<img class="event-logo" src="${esc(artUrl(file))}" alt="" onerror="this.remove()">` : "";
+    return file ? `<img class="event-logo" src="${esc(artUrl(file))}" alt="">` : "";
   }
   // The home page glow, main button and link take their colour from the next event's logo (most vivid pixels count most).
   // No upcoming event or no logo: it stays the theme's accent colour.
@@ -726,7 +726,7 @@
     const teamOrder = [...teams.keys()].sort((a, b) => rank(a) - rank(b));
     const teamCards = teamOrder.map((t) => `
       <div class="card team-card" style="--team:${esc(M.teamColor(e.name, t))}">
-        ${teamArt(e.name, t) ? `<img class="team-logo" src="${esc(teamArt(e.name, t))}" alt="" onerror="this.remove()">` : ""}
+        ${teamArt(e.name, t) ? `<img class="team-logo" src="${esc(teamArt(e.name, t))}" alt="">` : ""}
         <h3><span>${esc(t)}</span>${placeChip(M.placement(e.name, t))}</h3>
         <ul>${teams.get(t).map((r) => `<li><a href="#/player/${encodeURIComponent(r.id)}">${esc(M.name(r.id, r.name))}</a>${r.sub ? '<span class="sub-tag">Sub</span>' : ""}</li>`).join("")}</ul>
       </div>`).join("");
@@ -768,6 +768,8 @@
       </section>`;
   }
 
+  // Logos that won't load are removed. (Image errors don't bubble, so this listens on the way down.)
+  document.addEventListener("error", (ev) => { if (ev.target.matches && ev.target.matches("img.event-logo, img.team-logo")) ev.target.remove(); }, true);
   // A picture that won't load is removed, leaving the person's initial.
   function watchPhotos() {
     document.querySelectorAll(".photo img").forEach((img) => img.addEventListener("error", () => img.remove()));

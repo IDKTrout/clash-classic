@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Security: only this site's own code can run, and it can only talk to the places listed here.
+       Changing supabaseUrl in config.js? Change it here too. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https://fxjcabjzhmtasfhlehrc.supabase.co https://docs.google.com; form-action 'self'; base-uri 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Clash Classic</title>
   <meta name="description" content="Clash Classic community tournaments: leaderboards, player profiles and event history.">
@@ -50,7 +54,7 @@
     </div>
   </footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="vendor/supabase-js-2.45.4.js"></script>
   <script src="config.js?v=dev"></script>
   <script src="assets/art.js?v=dev"></script>
   <script src="app.js?v=dev"></script>
