@@ -141,6 +141,7 @@
       ${body}`;
     note = null;
     S.watchPhotos();
+    watchHistory();
     const search = document.getElementById("admin-search");
     if (search) search.addEventListener("input", () => { document.getElementById("admin-players").innerHTML = playerRows(search.value); S.watchPhotos(); });
   }
@@ -199,7 +200,38 @@
   const longDate = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
   const when = (t) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-  function drawHistory() {
+  // While History is open, it checks for new changes every few seconds.
+  const HISTORY_SECONDS = 5;
+  let historyTimer = null, historyBusy = false;
+  const drawHistory = () => `<div id="admin-history">${historyRows()}</div>`;
+  function watchHistory() {
+    clearInterval(historyTimer);
+    if (!document.getElementById("admin-history")) return;
+    historyTimer = setInterval(checkHistory, HISTORY_SECONDS * 1000);
+    checkHistory();
+  }
+  async function checkHistory() {
+    if (!document.getElementById("admin-history")) return clearInterval(historyTimer);
+    if (document.hidden || root.inert || historyBusy || !D) return;
+    const was = D;
+    historyBusy = true;
+    try {
+      const { changes } = await call("history");
+      const box = document.getElementById("admin-history");
+      // If something was saved or reloaded meanwhile, that list is newer than this one.
+      if (!box || D !== was || root.inert || JSON.stringify(changes) === JSON.stringify(D.changes)) return;
+      const focused = box.contains(document.activeElement) && document.activeElement.dataset.id;
+      D.changes = changes;
+      box.innerHTML = historyRows();
+      const again = focused && box.querySelector(`[data-id="${focused}"]`); if (again) again.focus();
+    } catch (e) {
+      if (e.need === "code" && D === was && document.getElementById("admin-history")) { clearInterval(historyTimer); gate(e.message, refresh); }
+      // Anything else, such as a dropped connection: try again next time.
+    } finally { historyBusy = false; }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkHistory(); });
+
+  function historyRows() {
     if (!D.changes.length) return `<p class="muted">No changes yet. Everything saved from this page is listed here.</p>`;
     return `<section class="admin-list">${D.changes.map((c) => `<div class="card admin-row"><span><b>${esc(c.target)}</b><span class="muted">${esc(c.summary)} · ${esc(c.admin_name)}, ${esc(when(c.created_at))}${c.undone_at ? ` · Undone by ${esc(c.undone_by)}` : ""}</span></span>
       ${c.undone_at || c.kind === "admin" ? "" : `<button class="btn btn-small" type="button" data-admin="undo" data-id="${c.id}" aria-label="Undo: ${esc(c.summary)}, ${esc(c.target)}">Undo</button>`}</div>`).join("")}</section>`;

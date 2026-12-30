@@ -123,6 +123,8 @@ async function setArt(event: string, team: string, url: string | null) {
 const getArt = async (event: string, team: string): Promise<string | null> =>
   (must(await db.from("site_art").select("url").eq("event_code", event).eq("team", team).maybeSingle()) as any)?.url ?? null;
 
+const recentChanges = () => db.from("admin_changes").select("id, created_at, admin_name, kind, target, summary, undone_at, undone_by").order("id", { ascending: false }).limit(50);
+
 // ---- what admins can do ----
 const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
   async load(who) {
@@ -133,7 +135,7 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     const [art, requests, changes, admins] = await Promise.all([
       db.from("site_art").select("event_code, team, url"),
       db.from("picture_requests").select("id, discord_id, player_name, path, created_at").eq("status", "pending").order("created_at"),
-      db.from("admin_changes").select("id, created_at, admin_name, kind, target, summary, undone_at, undone_by").order("id", { ascending: false }).limit(50),
+      recentChanges(),
       who.owner ? db.from("admins").select("discord_id, name, is_owner").order("added_at") : Promise.resolve({ data: null, error: null }),
     ]);
     const list = must(admins as any) as any[] | null;
@@ -145,6 +147,11 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
       ...r, url: (await db.storage.from("picture-requests").createSignedUrl(path, 3600)).data?.signedUrl ?? "",
     })));
     return { ...data, setupNeeded, me: { name: who.name, owner: who.owner }, art: must(art as any), requests: waiting, changes: must(changes as any), admins: list };
+  },
+
+  // Asked every few seconds while the History tab is open, so it only reads the history.
+  async history() {
+    return { changes: must(await recentChanges() as any) };
   },
 
   // Add, edit or remove a staff member; edit a player; add or edit an event.
