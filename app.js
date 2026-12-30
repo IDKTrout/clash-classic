@@ -235,9 +235,18 @@
       if (data === true) { btn.textContent = "You're signed up (edit your answers)"; btn.classList.remove("btn-primary"); }
     }
   }
+  function readStaff(rows) {
+    const head = (rows[0] || []).map((h) => h.trim());
+    // Google sends back a different tab when "Staff" doesn't exist, so check the headings first.
+    if (!["Name", "Role", "Picture", "Socials"].every((h) => head.includes(h))) return [];
+    return toObjects(rows).filter((s) => s.Name && !s.Name.startsWith("#")).map((s) => ({ name: s.Name, role: s.Role, picture: s.Picture, socials: s.Socials, bio: s.Bio || "" }));
+  }
   async function load() {
+    // The Staff tab is optional: if it's missing or can't be read, the rest of the site still works.
+    const staffTab = fetchTab("Staff").catch(() => []);
     const raw = Object.fromEntries(await Promise.all(TABS.map(async (t) => [t, await fetchTab(t)])));
     const m = {};
+    m.staff = readStaff(await staffTab);
 
     m.events = toObjects(raw.Events).map((e, i) => ({
       order: i, code: e.Code, name: e.Event, games: splitList(e.Game).map(normGame), dates: formatDates(e.Dates),
@@ -693,6 +702,28 @@
       <section class="section"><h2>Event history</h2><div class="history">${histRows || '<p class="muted">No roster history yet.</p>'}</div></section>`;
   }
 
+  // ---------- staff ----------
+  function pageStaff() {
+    const cards = M.staff.map((s) => {
+      const socials = socialLinks(String(s.socials || "").split(/[,\n]+/));
+      const roles = String(s.role || "").split(/[,\n]+/).map((r) => r.trim()).filter(Boolean);
+      return `
+      <article class="card staff-card">
+        ${photo(s.name, s.picture, "staff")}
+        <h2 class="name">${esc(s.name)}</h2>
+        ${roles.length ? `<div class="staff-roles">${roles.map((r) => `<span class="role">${esc(r)}</span>`).join("")}</div>` : ""}
+        ${s.bio ? `<p class="staff-bio">${esc(s.bio)}</p>` : ""}
+        ${socials ? `<div class="social-links">${socials}</div>` : ""}
+      </article>`;
+    }).join("");
+    return `
+      <section class="section">
+        <h1>Staff</h1>
+        <p class="muted">The people who run Clash.</p>
+      </section>
+      ${cards ? `<section class="staff-grid">${cards}</section>` : `<p class="muted">The staff list isn't up yet.</p>`}`;
+  }
+
   // Past events (finished, canceled, or already have a winner) plus only the next upcoming one.
   function visibleEvents() {
     const next = nextEvent();
@@ -796,6 +827,7 @@
       case "events": html = pageEvents(); break;
       case "event": html = pageEvent(parts[1]); break;
       case "me": html = pageMe(); break;
+      case "staff": html = pageStaff(); break;
       case "admin": html = '<div id="admin"></div>'; break;
       default: html = pageHome();
     }
@@ -856,6 +888,7 @@
     M = m;
     const next = nextEvent();
     if (next && next.signupUrl) { const a = document.getElementById("nav-signup"); a.href = `#/event/${encodeURIComponent(next.code)}`; a.hidden = false; }
+    document.getElementById("nav-staff").hidden = !M.staff.length;
     route();
   }).catch((err) => {
     console.error(err);
