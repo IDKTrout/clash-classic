@@ -223,3 +223,11 @@ tr.career td { font-weight: 700; background: color-mix(in srgb, var(--accent) 8%
   .nav a { padding: 6px 9px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Social link buttons */
+.social-links { display: flex; flex-wrap: wrap; gap: 6px; font-size: .85rem; }
+.social-links a, .social-links span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; overflow-wrap: anywhere; }
+.social-links a { color: var(--text); text-decoration: none; }
+.social-links a:hover { border-color: var(--accent); }
+.social-links span { color: var(--muted); }
+.footer-inner { align-items: center; }

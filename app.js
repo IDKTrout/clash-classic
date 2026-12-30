@@ -111,6 +111,24 @@
     return body.filter((r) => r.some((c) => c !== "")).map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] ?? "").trim()])));
   };
 
+  // ---------- social links ----------
+  const SOCIAL_SITES = { "twitch.tv": "Twitch", "youtube.com": "YouTube", "youtu.be": "YouTube", "x.com": "X", "twitter.com": "X", "tiktok.com": "TikTok", "instagram.com": "Instagram", "bsky.app": "Bluesky", "discord.gg": "Discord", "discord.com": "Discord", "facebook.com": "Facebook", "threads.net": "Threads", "threads.com": "Threads", "kick.com": "Kick", "linktr.ee": "Linktree", "github.com": "GitHub" };
+  // Links become named buttons; anything else is shown as plain text.
+  function socialLinks(items) {
+    return items.map((x) => String(x).trim()).filter(Boolean).map((item) => {
+      const bare = /^(www\.)?[a-z0-9-]+(\.[a-z]{2,})+\/\S+$/i.test(item);
+      if (/^https?:\/\/\S+$/i.test(item) || bare) {
+        try {
+          const url = new URL(bare ? `https://${item}` : item);
+          const host = url.hostname.toLowerCase().replace(/^(www|m)\./, "");
+          return `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(SOCIAL_SITES[host] || host)}</a>`;
+        } catch (e) { /* not a real link: show the text */ }
+      }
+      return `<span>${esc(item)}</span>`;
+    }).join("");
+  }
+  const clashSocials = socialLinks(CFG.socials || []);
+
   // ---------- data model ----------
   let M = null;
   let currentLbGame = "";
@@ -493,6 +511,7 @@
           <a class="btn ${signup ? "" : "btn-primary"}" href="#/leaderboards">View leaderboards</a>
           <a class="btn" href="#/events">Past events</a>
         </div>
+        ${clashSocials ? `<nav class="social-links hero-socials" aria-label="Clash social pages">${clashSocials}</nav>` : ""}
       </section>
 
       <section class="stat-row">
@@ -744,6 +763,7 @@
   // ---------- start ----------
   document.querySelectorAll("[data-site-name]").forEach((el) => { el.textContent = CFG.siteName || "Clash Classic"; });
   document.title = CFG.siteName || "Clash Classic";
+  if (clashSocials) { const f = document.getElementById("footer-socials"); f.innerHTML = clashSocials; f.hidden = false; }
   if (CFG.discordInvite) { const a = document.getElementById("footer-discord"); a.href = CFG.discordInvite; a.hidden = false; }
   window.addEventListener("hashchange", route);
   renderAuth();

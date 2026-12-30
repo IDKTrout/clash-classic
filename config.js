@@ -15,6 +15,13 @@ window.CLASH_CONFIG = {
 
   // Optional link. Leave as "" to hide it.
   discordInvite: "",
+  // Clash's own social pages: buttons on the home page and at the bottom of every page.
+  // One link per line, in quotes, with a comma after each.
+  socials: [
+    "https://www.twitch.tv/theclashclassic",
+    "https://x.com/theclashclassic",
+    "https://www.youtube.com/@theclashclassic",
+  ],
   // Sign-up buttons come from the "Sign Up Link" column in the Events tab of the mod sheet.
 
   // How many players each leaderboard shows.
