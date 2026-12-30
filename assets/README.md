@@ -7,6 +7,7 @@ Drop files in this folder with these names and the site picks them up. No code c
 | `logo.png` | Top-left of every page | Wide, see-through background, no empty space around it, at least 120px tall |
 | `events/` | Event cards and event pages | See-through background, no empty space around it, about 720px wide |
 | `teams/` | Team cards, winners lists and player history | See-through background, about 480px wide |
+| `share.png` | Picture shown when the site link is posted on Discord or social media | 1200x630, logo centred |
 | `favicon.png` | Browser tab icon | Square, 64x64 or larger, simple shapes |
 | `hero.jpg` | Banner on the home page, behind the title | About 1920 x 700. Keep the left side darker, the title sits there |
 
