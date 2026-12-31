@@ -35,18 +35,18 @@ window.CLASH_ART = {
     "CC6": {
       "Alie Oopsies": "teams/cc6-alie-oopsies.webp",
       "Dom Will Bark": "teams/cc6-dom-will-bark.webp",
-      "Galactas Idomitable Force": "teams/cc6-galactas-idomitable-force.webp",
+      "Galacta's Indomitable Force": "teams/cc6-galactas-idomitable-force.webp",
       "Lokis Speedo Sniffers": "teams/cc6-lokis-speedo-sniffers.webp",
     },
     "CC7": {
       "Bucky Bandits": "teams/cc7-bucky-bandits.webp",
-      "Gabes Gremlins": "teams/cc7-gabes-gremlins.webp",
+      "Gabe's Gremlins": "teams/cc7-gabes-gremlins.webp",
       "The Replacements": "teams/cc7-the-replacements.webp",
       "Vibe Maxing": "teams/cc7-vibe-maxing.webp",
     },
     "CC8": {
       "Spit Or Swallow": "teams/cc8-spit-or-swallow.webp",
-      "Doms Cannon Fodder": "teams/cc8-doms-cannon-fodder.webp",
+      "Dom's Cannon Fodder": "teams/cc8-doms-cannon-fodder.webp",
       "Jubilee's Left Sock": "teams/cc8-jubilee-s-left-sock.webp",
       "The Silliest of Goobers": "teams/cc8-the-silliest-of-goobers.webp",
       "Host Will Meow": "teams/cc8-host-will-meow.webp",
@@ -54,7 +54,7 @@ window.CLASH_ART = {
     },
     "A Mini": {
       "Porosnax Cartel": "teams/a-mini-porosnax-cartel.webp",
-      "Setts Footrests": "teams/a-mini-setts-footrests.webp",
+      "Sett's Footrests": "teams/a-mini-setts-footrests.webp",
       "Bounce House": "teams/a-mini-bounce-house.webp",
       "Trash Pandas": "teams/a-mini-trash-pandas.webp",
     },
