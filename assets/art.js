@@ -36,7 +36,7 @@ window.CLASH_ART = {
       "Alie Oopsies": "teams/cc6-alie-oopsies.webp",
       "Dom Will Bark": "teams/cc6-dom-will-bark.webp",
       "Galacta's Indomitable Force": "teams/cc6-galactas-idomitable-force.webp",
-      "Lokis Speedo Sniffers": "teams/cc6-lokis-speedo-sniffers.webp",
+      "Loki's Speedo Sniffers": "teams/cc6-lokis-speedo-sniffers.webp",
     },
     "CC7": {
       "Bucky Bandits": "teams/cc7-bucky-bandits.webp",
