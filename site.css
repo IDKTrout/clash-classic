@@ -175,6 +175,7 @@ tr.career td { font-weight: 700; background: color-mix(in srgb, var(--accent) 8%
 
 .profile-head { display: flex; flex-direction: column; gap: 10px; }
 .aka { color: var(--muted); }
+.aka .more { white-space: nowrap; }
 .history { display: flex; flex-direction: column; gap: 8px; }
 .history-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 150px 96px; gap: 12px; align-items: center; padding: 10px 14px; }
 .history-row .game-slot, .history-row .champ-slot { display: flex; flex-wrap: wrap; gap: 4px; }

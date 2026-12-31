@@ -625,6 +625,16 @@
       </section>
       <section class="grid" id="player-grid"></section>`;
   }
+  // Cards show two other names; the player's own page lists them all.
+  // Names that match the search come first, so it's clear why someone was found.
+  function shortAka(aliases, q) {
+    const all = (aliases || "").split(",").map((n) => n.trim()).filter(Boolean);
+    if (!all.length) return "";
+    const hit = (n) => q && n.toLowerCase().includes(q);
+    const names = [...all.filter(hit), ...all.filter((n) => !hit(n))].slice(0, 2);
+    const more = all.length - names.length;
+    return `<span class="aka">aka ${esc(names.join(", "))}${more ? ` <span class="more">+${more} more</span>` : ""}</span>`;
+  }
   function renderPlayerGrid() {
     const q = (document.getElementById("player-search").value || "").toLowerCase();
     const sort = document.getElementById("player-sort").value;
@@ -635,7 +645,7 @@
         ${photo(p.name, p.picture, "players")}
         <div class="about">
           <span class="name">${esc(p.name)}</span>
-          ${p.aliases ? `<span class="aka">aka ${esc(p.aliases)}</span>` : ""}
+          ${shortAka(p.aliases, q)}
           <span class="line"><span><b class="num">${p.appearances}</b> events</span><span><b class="num">${p.wins}</b> ${p.wins ? '<span class="trophy">wins</span>' : "wins"}</span></span>
         </div>
       </a>`).join("") || `<p class="muted">No players match "${esc(q)}".</p>`;
