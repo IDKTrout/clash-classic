@@ -34,7 +34,7 @@ jobs:
       - name: Collect the site files
         run: |
           mkdir _site
-          cp -r index.html favicon.ico app.js admin.js config.js site.css theme.css assets vendor _site/
+          cp -r index.html favicon.ico sitemap.xml app.js admin.js config.js site.css theme.css assets vendor _site/
           if [ -f CNAME ]; then cp CNAME _site/; fi
 
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
