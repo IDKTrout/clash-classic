@@ -7,7 +7,8 @@ Drop files in this folder with these names and the site picks them up. No code c
 | `logo.png` | Top-left of every page | Wide, see-through background, no empty space around it, at least 120px tall |
 | `events/` | Event cards and event pages | See-through background, no empty space around it, about 720px wide |
 | `teams/` | Team cards, winners lists and player history | See-through background, about 480px wide |
-| `share.png` | Picture shown when the site link is posted on Discord or social media | 1200x630, logo centred |
+| `share-home.jpg` | Picture shown when the clashclassic.com link is posted on Discord or social media | 1200x630, matches the home page picture |
+| `share.png` | Same, for the Hall of Fame link | 1200x630, logo centred |
 | `favicon.png` | Browser tab icon | Square, 64x64 or larger, simple shapes |
 | `splash.webp` | Big picture at the top of the home page | 2000x1310, with the logo in the picture. The top 110px of sky is trimmed off |
 | `splash-small.webp` | The same picture for phones | 1000x655 |
