@@ -625,10 +625,14 @@
     list.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "wins" ? b.wins - a.wins || b.appearances - a.appearances : b.appearances - a.appearances || b.wins - a.wins);
     document.getElementById("player-grid").innerHTML = list.map((p) => `
       <a class="card player-card" href="#/player/${encodeURIComponent(p.id)}">
-        <span class="name">${esc(p.name)}</span>
-        ${p.aliases ? `<span class="aka">aka ${esc(p.aliases)}</span>` : ""}
-        <span class="line"><span><b class="num">${p.appearances}</b> events</span><span><b class="num">${p.wins}</b> ${p.wins ? '<span class="trophy">wins</span>' : "wins"}</span></span>
+        ${photo(p.name, p.picture, "players")}
+        <div class="about">
+          <span class="name">${esc(p.name)}</span>
+          ${p.aliases ? `<span class="aka">aka ${esc(p.aliases)}</span>` : ""}
+          <span class="line"><span><b class="num">${p.appearances}</b> events</span><span><b class="num">${p.wins}</b> ${p.wins ? '<span class="trophy">wins</span>' : "wins"}</span></span>
+        </div>
       </a>`).join("") || `<p class="muted">No players match "${esc(q)}".</p>`;
+    watchPhotos();
   }
 
   function pagePlayer(id) {
