@@ -117,6 +117,9 @@ select, input[type="search"] {
 .hero h1 { font-size: 1.5rem; }
 /* The splash art keeps its full width; only spare sky is trimmed off the top. */
 .splash { display: block; width: 100%; height: auto; aspect-ratio: 5 / 3; object-fit: cover; object-position: bottom; }
+/* Uploaded ones are trimmed when they're chosen, so they show whole. */
+.splash.uploaded { aspect-ratio: auto 5 / 3; }
+.home-picture { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); }
 .hero-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px clamp(16px, 3vw, 24px); }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .btn { display: inline-block; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); }

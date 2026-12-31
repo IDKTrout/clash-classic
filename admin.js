@@ -24,16 +24,20 @@
   }
 
   // Shrinks a chosen picture in the browser, which also drops hidden details such as where a photo was taken.
-  async function shrink(file, max) {
+  // wide: for the home page. Anything taller than 5:3 has its top trimmed, so the page isn't pushed too far down.
+  async function shrink(file, max, wide) {
     let bmp;
     try { bmp = await createImageBitmap(file); } catch (e) { throw new Error("That file couldn't be opened as a picture. Try a PNG, JPG or WebP."); }
-    let scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (wide && bmp.width < 1000) throw new Error(`That picture is only ${bmp.width} pixels wide, so it would look blurry. Use one at least 1000 wide.`);
+    if (wide && bmp.width < bmp.height * 1.2) throw new Error("That picture is too tall for the home page. Use one that's wider than it is tall.");
+    const height = wide ? Math.min(bmp.height, Math.round(bmp.width * 0.6)) : bmp.height;
+    let scale = Math.min(1, max / Math.max(bmp.width, height));
     for (let i = 0; i < 5; i++, scale *= 0.75) {
       const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+      c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(height * scale));
       const ctx = c.getContext("2d");
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      ctx.drawImage(bmp, 0, bmp.height - height, bmp.width, height, 0, 0, c.width, c.height);
       const blob = await new Promise((r) => c.toBlob(r, "image/webp", 0.9));
       if (blob && blob.size < 1.9 * 1024 * 1024) {
         const url = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
@@ -50,7 +54,7 @@
   let root = null;
   let note = null;     // { text, bad } shown once at the top
   let newImage = null; // picture chosen in the open form, not saved yet
-  const TABS = [["pictures", "Pictures waiting"], ["staff", "Staff"], ["players", "Players"], ["events", "Events"], ["inductees", "Hall of Fame"], ["history", "History"], ["admins", "Admins"]];
+  const TABS = [["pictures", "Pictures waiting"], ["staff", "Staff"], ["players", "Players"], ["events", "Events"], ["inductees", "Hall of Fame"], ["home", "Home page"], ["history", "History"], ["admins", "Admins"]];
   const go = (path) => { if (location.hash === `#/admin/${path}`) draw(); else location.hash = `#/admin/${path}`; };
   const where = () => location.hash.replace(/^#\/admin\/?/, "").split("/").map(decodeURIComponent);
 
@@ -73,6 +77,7 @@
       if (root.isConnected) root.innerHTML = `<section class="profile-head"><h1>Admin</h1><p class="muted">${esc(e.message)}</p></section>`;
       return;
     }
+    S.setArt(S.HOME, "", (homePicture() || {}).url || "");
     if (root.isConnected && /^#\/admin/.test(location.hash)) draw();
   }
   function reset() { D = null; newImage = null; note = null; step = null; }
@@ -129,7 +134,7 @@
     const [tab = "", key] = where();
     const now = TABS.some(([t]) => t === tab) ? tab : (D.requests.length ? "pictures" : "staff");
     newImage = null;
-    const body = { pictures: drawPictures, staff: () => key ? staffForm(key) : drawStaff(), players: () => key ? playerForm(key) : drawPlayers(), events: () => key ? eventForm(key) : drawEvents(), inductees: () => key ? inducteeForm(key) : drawInductees(), history: drawHistory, admins: drawAdmins }[now]();
+    const body = { pictures: drawPictures, staff: () => key ? staffForm(key) : drawStaff(), players: () => key ? playerForm(key) : drawPlayers(), events: () => key ? eventForm(key) : drawEvents(), inductees: () => key ? inducteeForm(key) : drawInductees(), home: drawHome, history: drawHistory, admins: drawAdmins }[now]();
     root.innerHTML = `
       <section class="section">
         <h1>Admin</h1>
@@ -197,6 +202,14 @@
     const list = (D.inductees || []).map((r, i) => ({ r, i })).sort((a, b) => b.r.Year - a.r.Year || inducteeName(a.r).localeCompare(inducteeName(b.r)));
     return `<div class="form-actions"><a class="btn btn-small btn-primary" href="#/admin/inductees/new">Add an inductee</a></div>
       ${list.length ? `<section class="admin-list">${list.map(({ r, i }) => row(`#/admin/inductees/${i}`, inducteeName(r), inducteePicture(r), "players", `Class of ${r.Year}`)).join("")}</section>` : `<p class="muted">Nobody has been inducted yet.</p>`}`;
+  }
+  // The big picture at the top of the home page.
+  const homePicture = () => D.art.find((a) => a.event_code === S.HOME);
+  function drawHome() {
+    return `<form class="card admin-form" data-form="home"><h2>Home page picture</h2>
+      <div class="home-picture" id="home-picture">${S.splash()}</div>
+      <span class="hint">Use a wide picture, about 2000 x 1200. If it's taller than that shape, some of the top is trimmed off. What you see here is what visitors will see.</span>
+      <div class="form-actions">${pickButton("Choose a picture", 'data-pick="home"')}<button class="btn btn-small btn-primary" type="submit" id="home-save" hidden>Save</button><a class="btn btn-small" href="#/admin/home" data-admin="cancel-home" id="home-cancel" hidden>Cancel</a>${homePicture() ? `<button class="btn btn-small" type="button" data-admin="clear-home">Go back to the original</button>` : ""}</div></form>`;
   }
   function playerRows(q) {
     q = (q || "").trim().toLowerCase();
@@ -338,6 +351,11 @@
     const kind = form.dataset.form, key = form.dataset.key, fd = new FormData(form);
     if (kind === "code") return checkCode(fd.get("code"));
     if (kind === "admin") return run(() => call("add-admin", { id: fd.get("id"), name: fd.get("name") }), `${fd.get("name").trim()} is now an admin.`);
+    if (kind === "home") {
+      if (!newImage) return say("Choose a picture first.", true);
+      const image = newImage.data;
+      return run(() => call("art", { event: S.HOME, team: "", image }), "Saved. It's on the home page now. Anyone with the site already open sees it after a refresh.");
+    }
     const before = key === "new" ? null : kind === "staff" ? D.staff[+key] : kind === "inductee" ? D.inductees[+key] : kind === "player" ? D.players.find((p) => p["Discord ID"] === key) : D.events.find((e) => e.Code === key);
     const after = { ...(before || {}) };
     for (const [k, v] of fd) if (k && k !== "Dates" && typeof v === "string") after[k] = v.replace(/\r\n/g, "\n");
@@ -366,6 +384,8 @@
       case "remove-staff": { const s = D.staff[+b.dataset.key]; return confirm(`Remove ${s.Name} from the staff list? You can undo this from History.`) && run(() => call("save", { kind: "staff", before: s, remove: true }), `Removed ${s.Name}. ${SOON}`, "staff"); }
       case "remove-inductee": { const r = D.inductees[+b.dataset.key], name = inducteeName(r); return confirm(`Remove ${name} from the Hall of Fame? You can undo this from History.`) && run(() => call("save", { kind: "inductee", before: r, remove: true }), `Removed ${name}. ${SOON}`, "inductees"); }
       case "clear-art": return run(async () => { await call("art", { event: b.dataset.event, team: b.dataset.team }); S.setArt(b.dataset.event, b.dataset.team, ""); }, "Removed the uploaded picture.");
+      case "cancel-home": ev.preventDefault(); return draw();
+      case "clear-home": return confirm("Take down the uploaded picture and show the original again? You can undo this from History.") && run(() => call("art", { event: S.HOME, team: "" }), "The original picture is back on the home page.");
       case "clear-picture": {
         newImage = null;
         const box = document.getElementById("picture-field");
@@ -387,6 +407,18 @@
     if (input.dataset.pick === "art") {
       const { event, team } = input.dataset;
       return run(async () => { const out = await call("art", { event, team, image: (await shrink(file, 1000)).data }); S.setArt(event, team, out.url); }, "Saved the picture.");
+    }
+    if (input.dataset.pick === "home") {
+      try {
+        const pic = await shrink(file, 2000, true);
+        const box = document.getElementById("home-picture");
+        if (!box) return;
+        newImage = pic;
+        box.innerHTML = `<img class="splash uploaded" src="${esc(pic.url)}" alt="The picture you chose">`;
+        document.getElementById("home-save").hidden = document.getElementById("home-cancel").hidden = false;
+        document.getElementById("admin-note").hidden = true;
+      } catch (e) { say(e.message, true); }
+      return;
     }
     try {
       newImage = await shrink(file, 600);

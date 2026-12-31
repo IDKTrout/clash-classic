@@ -12,6 +12,7 @@ const DAILY_REQUESTS = 5;
 const CODE_HOURS = 12;     // how long one authenticator code lasts
 const FRESH_MINUTES = 10;  // changing who's an admin needs a code this recent
 const HOURLY_CHANGES = 100; // per admin, so a hijacked login can't rewrite everything at once
+const HOME = "#home"; // the home page picture's place in site_art; event codes can't contain #
 const OWNER_ONLY = ["add-admin", "remove-admin", "reset-code"];
 
 const must = <T>(r: { data: T; error: any }): T => {
@@ -190,18 +191,23 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     return { ok: true, record: after };
   },
 
-  // Event logo (no team) or team logo.
+  // Home page picture, event logo (no team) or team logo.
   async art(who, b) {
     const event = str(b.event, "Event", 20, true), team = str(b.team, "Team", 80);
-    const data = await (await sheet()).load();
-    const ev = data.events.find((e) => e.Code === event);
-    if (!ev) throw new UserError("That event isn't in the sheet.");
-    if (team && !(data.teams[ev.Event] ?? []).includes(team)) throw new UserError("That team isn't listed for this event in the Colors Used tab.");
+    let target = "Home page", folder = "home";
+    if (event !== HOME) {
+      const data = await (await sheet()).load();
+      const ev = data.events.find((e) => e.Code === event);
+      if (!ev) throw new UserError("That event isn't in the sheet.");
+      if (team && !(data.teams[ev.Event] ?? []).includes(team)) throw new UserError("That team isn't listed for this event in the Colors Used tab.");
+      target = team ? `${team} (${ev.Event})` : ev.Event;
+      folder = team ? "teams" : "events";
+    } else if (team) throw new UserError("Something was missing. Reload and try again.");
     const old = await getArt(event, team);
-    const url = b.image != null ? publicUrl(await store("site-pictures", team ? "teams" : "events", decodeImage(b.image))) : null;
+    const url = b.image != null ? publicUrl(await store("site-pictures", folder, decodeImage(b.image))) : null;
     if (!url && !old) return { ok: true, url: null };
     await setArt(event, team, url);
-    await log(who, "art", team ? `${team} (${ev.Event})` : ev.Event, url ? "New picture" : "Removed the uploaded picture", { event, team, url: old }, { event, team, url });
+    await log(who, "art", target, url ? "New picture" : "Removed the uploaded picture", { event, team, url: old }, { event, team, url });
     return { ok: true, url };
   },
 

@@ -332,6 +332,13 @@
     const was = team ? (BUILT_IN.teams[code] || {})[key] : BUILT_IN.events[code];
     if (url || was) list[key] = url || was; else delete list[key];
   }
+  // The big picture on the home page. One uploaded from the Admin page is kept under this name, which no event code can have.
+  const HOME = "#home";
+  function splash() {
+    const up = (ART.events || {})[HOME];
+    const pic = up ? `src="${esc(up)}"` : 'src="assets/splash.webp" srcset="assets/splash-small.webp 1000w, assets/splash.webp 2000w" sizes="(max-width: 1212px) calc(100vw - 32px), 1180px"';
+    return `<img class="splash${up ? " uploaded" : ""}" ${pic} alt="${esc(CFG.siteName || "Clash Classic")}">`;
+  }
   // If this can't be reached in a few seconds, the built-in pictures are used.
   async function loadArt() {
     if (!sb) return;
@@ -549,7 +556,7 @@
 
     return `
       <section class="hero">
-        <h1><img class="splash" src="assets/splash.webp" srcset="assets/splash-small.webp 1000w, assets/splash.webp 2000w" sizes="(max-width: 1212px) calc(100vw - 32px), 1180px" width="2000" height="1310" alt="${esc(CFG.siteName || "Clash Classic")}"></h1>
+        <h1>${splash()}</h1>
         <div class="hero-bar">
           ${signup}
           <div class="hero-actions">
@@ -804,13 +811,16 @@
   }
 
   // Logos that won't load are removed. (Image errors don't bubble, so this listens on the way down.)
-  document.addEventListener("error", (ev) => { if (ev.target.matches && ev.target.matches("img.event-logo, img.team-logo")) ev.target.remove(); }, true);
+  document.addEventListener("error", (ev) => { if (ev.target.matches && ev.target.matches("img.event-logo, img.team-logo")) ev.target.remove();
+    // An uploaded home page picture that won't load: show the original.
+    else if (ev.target.matches && ev.target.matches("img.splash.uploaded")) { ev.target.classList.remove("uploaded"); ev.target.src = "assets/splash.webp"; }
+  }, true);
   // A picture that won't load is removed, leaving the person's initial.
   function watchPhotos() {
     document.querySelectorAll(".photo img").forEach((img) => img.addEventListener("error", () => img.remove()));
   }
   // What admin.js uses from this file.
-  window.ClashSite = { CFG, sb, esc, photo, watchPhotos, formatDates, builtInArt, setArt, me: () => me };
+  window.ClashSite = { CFG, sb, esc, photo, watchPhotos, formatDates, builtInArt, setArt, HOME, splash, me: () => me };
 
   // ---------- router ----------
   function markNav() {
