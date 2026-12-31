@@ -34,6 +34,8 @@ To use your own web address later (like clashclassic.gg), buy the domain, then a
 | Add a Discord invite or sign-up link | `config.js` (`discordInvite`, `signupUrl`) |
 | Show more or fewer players per leaderboard | `config.js` (`leaderboardSize`) |
 
+The picture shown when the site link is shared follows the home page picture. The **Link preview** job on GitHub checks every half hour and republishes the site if the picture changed. GitHub pauses that job after 60 days without changes to this project: to turn it back on, open **Actions → Link preview → Enable workflow**.
+
 On GitHub you can edit a file in the browser: open it, click the pencil icon, change it, and click **Commit changes**. The site updates within a minute or two.
 
 ## Preview it on your computer

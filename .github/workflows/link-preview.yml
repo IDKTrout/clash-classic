@@ -1,0 +1,33 @@
+# Keeps the picture shown with shared links the same as the home page picture.
+# Every half hour it checks whether an admin has changed the home page picture, and if so,
+# runs "Deploy site", which makes the new link preview picture.
+# It's separate from "Deploy site" on purpose: GitHub switches off timed workflows after 60 days
+# without changes to the repo, and that must never stop the site from publishing.
+name: Link preview
+
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # to start "Deploy site"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, pinned so it can't be swapped
+        with:
+          persist-credentials: false
+
+      - name: Publish again if the home page picture changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(python3 tools/share.py id)
+          live=$(curl -fsS "https://clashclassic.com/?check=$GITHUB_RUN_ID" | grep -oP 'share-home\.jpg\?v=\K[a-z0-9]+')
+          echo "Home page picture: $now, link preview: $live"
+          if [ "$now" != "$live" ]; then gh workflow run deploy.yml --ref main -R "$GITHUB_REPOSITORY"; fi

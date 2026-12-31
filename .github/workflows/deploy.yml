@@ -31,6 +31,13 @@ jobs:
       - name: Stamp file versions
         run: sed -i "s/?v=dev/?v=${GITHUB_SHA::8}/g" index.html
 
+      # If this can't finish, the site still publishes with the saved picture.
+      - name: Make the link preview picture
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q --only-binary :all: --require-hashes -r tools/requirements.txt || echo "::warning::Couldn't install Pillow"
+          id=$("$RUNNER_TEMP/py/bin/python" tools/share.py make) || id=$(python3 tools/share.py id) || id=saved
+          sed -i "s/share-home.jpg?v=home/share-home.jpg?v=$id/" index.html
+
       - name: Collect the site files
         run: |
           mkdir _site
