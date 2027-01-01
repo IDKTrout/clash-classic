@@ -1,4 +1,4 @@
-/* The Admin page (#/admin) and the "Your picture" box on a player's own profile.
+/* The Admin page (#/admin) and the "Your name" and "Your picture" boxes on a player's own profile.
    Nothing here decides who is an admin: the "admin" service in Supabase checks every request,
    including that this login has entered a code from an authenticator app. */
 (function () {
@@ -54,7 +54,8 @@
   let root = null;
   let note = null;     // { text, bad } shown once at the top
   let newImage = null; // picture chosen in the open form, not saved yet
-  const TABS = [["pictures", "Pictures waiting"], ["staff", "Staff"], ["players", "Players"], ["events", "Events"], ["inductees", "Hall of Fame"], ["home", "Home page"], ["history", "History"], ["admins", "Admins"]];
+  const TABS = [["pictures", "Waiting for approval"], ["staff", "Staff"], ["players", "Players"], ["events", "Events"], ["inductees", "Hall of Fame"], ["home", "Home page"], ["history", "History"], ["admins", "Admins"]];
+  const waiting = () => D.requests.length + (D.names || []).length;
   const go = (path) => { if (location.hash === `#/admin/${path}`) draw(); else location.hash = `#/admin/${path}`; };
   const where = () => location.hash.replace(/^#\/admin\/?/, "").split("/").map(decodeURIComponent);
 
@@ -132,14 +133,14 @@
 
   function draw() {
     const [tab = "", key] = where();
-    const now = TABS.some(([t]) => t === tab) ? tab : (D.requests.length ? "pictures" : "staff");
+    const now = TABS.some(([t]) => t === tab) ? tab : (waiting() ? "pictures" : "staff");
     newImage = null;
     const body = { pictures: drawPictures, staff: () => key ? staffForm(key) : drawStaff(), players: () => key ? playerForm(key) : drawPlayers(), events: () => key ? eventForm(key) : drawEvents(), inductees: () => key ? inducteeForm(key) : drawInductees(), home: drawHome, history: drawHistory, admins: drawAdmins }[now]();
     root.innerHTML = `
       <section class="section">
         <h1>Admin</h1>
         <nav class="tabs" aria-label="Admin sections">${TABS.filter(([t]) => t !== "admins" || D.me.owner).map(([t, label]) =>
-          `<a class="tab ${t === now ? "active" : ""}" href="#/admin/${t}">${label}${t === "pictures" && D.requests.length ? ` (${D.requests.length})` : ""}</a>`).join("")}</nav>
+          `<a class="tab ${t === now ? "active" : ""}" href="#/admin/${t}">${label}${t === "pictures" && waiting() ? ` (${waiting()})` : ""}</a>`).join("")}</nav>
         ${D.setupNeeded ? `<p class="notice bad">Saving isn't set up yet: the Google key still needs adding in Supabase. Until then the lists here are empty.</p>` : ""}
         <p class="notice ${note && note.bad ? "bad" : ""}" id="admin-note" role="status" ${note ? "" : "hidden"}>${note ? esc(note.text) : ""}</p>
       </section>
@@ -174,8 +175,15 @@
   const SOON = "It shows on the site within a few minutes.";
 
   function drawPictures() {
-    if (!D.requests.length) return `<p class="muted">No pictures are waiting. When a player sends one in, it shows here first.</p>`;
-    return `<section class="grid">${D.requests.map((r) => {
+    if (!waiting()) return `<p class="muted">Nothing is waiting. When a player asks for a new name or picture, it shows here first.</p>`;
+    return `<section class="grid">${(D.names || []).map((r) => `<div class="card request">
+        <div class="muted">${r.name !== r.player_name ? "New name" : "Remove names"}</div>
+        ${r.name !== r.player_name ? `<div class="request-name">${esc(r.name)}</div>` : ""}
+        <div>${r.name !== r.player_name ? "Now: " : ""}<a href="#/player/${encodeURIComponent(r.discord_id)}">${esc((playerOf({ "Discord ID": r.discord_id }) || {})["Display Name"] || r.player_name)}</a></div>
+        ${r.remove.length ? `<div>Remove from “Also played as”: <b>${esc(r.remove.join(", "))}</b></div><div class="muted">Not found in any Clash roster or stats.</div>` : ""}
+        <div class="muted">Sent ${esc(when(r.created_at))}</div>
+        <div class="form-actions"><button class="btn btn-small btn-primary" type="button" data-admin="approve-name" data-id="${r.id}">Approve</button><button class="btn btn-small" type="button" data-admin="decline-name" data-id="${r.id}">Decline</button></div>
+      </div>`).join("")}${D.requests.map((r) => {
       const p = D.players.find((x) => x["Discord ID"] === r.discord_id);
       return `<div class="card request">
         <div class="request-pics">
@@ -349,6 +357,7 @@
 
   async function submit(form) {
     const kind = form.dataset.form, key = form.dataset.key, fd = new FormData(form);
+    if (kind === "my-name") return sendName(fd);
     if (kind === "code") return checkCode(fd.get("code"));
     if (kind === "admin") return run(() => call("add-admin", { id: fd.get("id"), name: fd.get("name") }), `${fd.get("name").trim()} is now an admin.`);
     if (kind === "home") {
@@ -377,6 +386,8 @@
     switch (b.dataset.admin) {
       case "approve": return run(() => call("decide", { id, approve: true }), `Approved. ${SOON}`);
       case "decline": return run(() => call("decide", { id, approve: false }), "Declined. The player can send a different one.");
+      case "approve-name": return run(() => call("decide-name", { id, approve: true }), `Approved. ${SOON}`);
+      case "decline-name": return run(() => call("decide-name", { id, approve: false }), "Declined. The player can ask for a different one.");
       case "undo": return run(() => call("undo", { id }), `Undone. ${SOON}`);
       case "setup-code": return setupCode();
       case "reset-code": return confirm(`Reset the code for ${b.dataset.name}? Check it's really them asking first, such as on a voice call.`) && run(() => call("reset-code", { id }), `${b.dataset.name} will set up a new code next time they open the Admin page.`);
@@ -394,6 +405,7 @@
       }
       case "add-date": { const box = document.getElementById("dates"); box.insertAdjacentHTML("beforeend", dateRow("")); box.lastElementChild.querySelector("input").focus(); return; }
       case "drop-date": return b.closest(".date-row").remove();
+      case "withdraw-name": return name(() => call("withdraw-name"));
       case "withdraw": return mine(() => call("withdraw-picture"));
     }
   });
@@ -452,5 +464,38 @@
     call("my-picture").then((r) => { last = r; drawMine(r); }).catch((e) => console.warn("Your picture:", e.message));
   }
 
-  window.ClashAdmin = { open, reset, myPicture };
+  // ---------- "Your name" on a player's own profile ----------
+  let nameBox = null, lastName = { status: null };
+  const quoted = (list) => list.map((n) => `“${n}”`).join(", ");
+  function drawName(r, error, typed = { name: "", remove: [] }) {
+    if (!nameBox || !nameBox.isConnected || !r.names) return;
+    const waiting = r.status === "pending", renaming = waiting && r.name !== r.current;
+    const asked = `You asked to ${[renaming ? `be called “${r.name}”` : "", waiting && r.remove.length ? `remove ${quoted(r.remove)}` : ""].filter(Boolean).join(" and ")}. It's waiting for an admin to approve it.`;
+    const free = r.names.filter((n) => !n.used);
+    nameBox.innerHTML = `<form class="card my-picture" data-form="my-name"><div><b>Your name</b>
+      <span class="muted" role="status">${esc(waiting ? asked : r.status === "declined" ? "Your last request wasn't approved. You can ask for something different."
+        : "Want to go by a different name here? Ask for one, and it shows across the site once an admin approves it.")}</span>
+      ${error ? `<span class="notice bad" role="alert">${esc(error)}</span>` : ""}
+      ${waiting ? `<div class="form-actions"><button class="btn btn-small" type="button" data-admin="withdraw-name">Cancel request</button></div>`
+        : `<div class="field"><label for="f-my-name">Preferred name</label><input id="f-my-name" name="name" maxlength="32" autocomplete="nickname" value="${esc(typed.name)}"></div>
+      ${free.length ? `<fieldset class="name-list"><legend>Remove from “Also played as”</legend>
+        ${free.map((n) => `<label class="check"><input type="checkbox" name="remove" value="${esc(n.name)}" ${typed.remove.includes(n.name) ? "checked" : ""}> ${esc(n.name)}${n.name === r.current ? ' <span class="muted">(once your new name is approved)</span>' : ""}</label>`).join("")}</fieldset>` : ""}
+      <span class="hint">Names you've played under in a Clash always stay on your profile.</span>
+      <div class="form-actions"><button class="btn btn-small" type="submit">Send request</button></div>`}</div></form>`;
+  }
+  async function name(work, typed) {
+    nameBox.inert = true;
+    try { lastName = await work(); drawName(lastName); } catch (e) { drawName(lastName, e.message, typed); }
+    finally { nameBox.inert = false; }
+  }
+  function sendName(fd) {
+    const typed = { name: fd.get("name"), remove: fd.getAll("remove") };
+    return name(() => call("send-name", typed), typed);
+  }
+  function myName(el) {
+    nameBox = el; lastName = { status: null };
+    call("my-name").then((r) => { lastName = r; drawName(r); }).catch((e) => console.warn("Your name:", e.message));
+  }
+
+  window.ClashAdmin = { open, reset, myPicture, myName };
 })();

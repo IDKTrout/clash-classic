@@ -1,9 +1,9 @@
 // The Admin page's service. Every request is checked here: who is logged in, whether they're on the admin list,
 // and whether they've entered a code from their authenticator app.
-// The one thing non-admins can do is send in, check or withdraw a picture for their own profile.
+// The one thing non-admins can do is send in, check or withdraw a picture or a preferred name for their own profile.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { googleToken, ModSheet, type Rec, SPECS, UserError } from "./sheets.ts";
+import { googleToken, ModSheet, nameKey, type Rec, SPECS, UserError } from "./sheets.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const ORIGINS = ["https://clashclassic.com", "https://www.clashclassic.com", "http://localhost:8767"];
@@ -69,6 +69,33 @@ async function store(bucket: string, folder: string, img: { bytes: Uint8Array | 
   return path;
 }
 const publicUrl = (path: string) => db.storage.from("site-pictures").getPublicUrl(path).data.publicUrl;
+
+// ---- preferred names ----
+const sameName = (a: string, b: string) => a.normalize("NFKC").toLowerCase() === b.normalize("NFKC").toLowerCase();
+export function cleanName(v: unknown): string {
+  const name = str(v, "Your name", 200, true).normalize("NFC").replace(/\p{Zs}+/gu, " ");
+  // Hidden, direction-changing and line-break characters can be used to fake someone else's name.
+  if (/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0\u2800]/u.test(name)) throw new UserError("That name has hidden characters in it. Type it in instead of pasting it.");
+  if ([...name].length > 32) throw new UserError("That name is too long (32 characters at most).");
+  if (!/[\p{L}\p{N}]/u.test(name)) throw new UserError("Your name needs at least one letter or number.");
+  if (name.includes(",")) throw new UserError("Names can't have a comma in them.");
+  return name;
+}
+// The player asking, and which of their names they've played under in a Clash.
+async function playerForName(s: ModSheet, id: string) {
+  const { players, played } = await s.playersAndNames(id);
+  const player = players.find((p) => p["Discord ID"] === id);
+  if (!player) throw new UserError("You need to have played in a Clash before you can change your name here.", 403);
+  return { player, others: otherNames(player), used: (n: string) => played.has(nameKey(n)), taken: (n: string) => players.some((p) => p !== player && sameName(p["Display Name"], n)) };
+}
+const otherNames = (p: Rec) => String(p["Other Names Used"]).split(",").map((n) => n.trim()).filter(Boolean);
+// The old name joins "Other Names Used", and the names in remove are left out.
+export function renamed(before: Rec, name: string, remove: string[]): Rec {
+  const old = before["Display Name"];
+  const others = otherNames(before);
+  if (!sameName(old, name) && !others.includes(old)) others.unshift(old);
+  return { ...before, "Display Name": name, "Other Names Used": others.filter((n) => n !== name && !remove.includes(n)).join(", ") };
+}
 
 // ---- history ----
 type Who = { id: string; name: string; owner: boolean };
@@ -139,9 +166,10 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     let setupNeeded = false;
     try { data = await (await sheet()).load(); }
     catch (e) { if (e instanceof UserError && e.message === "SETUP") setupNeeded = true; else throw e; }
-    const [art, requests, changes, admins] = await Promise.all([
+    const [art, requests, names, changes, admins] = await Promise.all([
       db.from("site_art").select("event_code, team, url"),
       db.from("picture_requests").select("id, discord_id, player_name, path, created_at").eq("status", "pending").order("created_at"),
+      db.from("name_requests").select("id, discord_id, player_name, name, remove, created_at").eq("status", "pending").order("created_at"),
       recentChanges(),
       who.owner ? db.from("admins").select("discord_id, name, is_owner").order("added_at") : Promise.resolve({ data: null, error: null }),
     ]);
@@ -153,7 +181,7 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     const waiting = await Promise.all((must(requests as any) as any[]).map(async ({ path, ...r }) => ({
       ...r, url: (await db.storage.from("picture-requests").createSignedUrl(path, 3600)).data?.signedUrl ?? "",
     })));
-    return { ...data, setupNeeded, me: { name: who.name, owner: who.owner }, art: must(art as any), requests: waiting, changes: must(changes as any), admins: list };
+    return { ...data, setupNeeded, me: { name: who.name, owner: who.owner }, art: must(art as any), requests: waiting, names: must(names as any), changes: must(changes as any), admins: list };
   },
 
   // Asked every few seconds while the History tab is open, so it only reads the history.
@@ -236,6 +264,36 @@ const adminActions: Record<string, (who: Who, b: Rec) => Promise<unknown>> = {
     return { ok: true };
   },
 
+  async "decide-name"(who, b) {
+    const gone = "That name was already dealt with.";
+    const r: any = must(await db.from("name_requests").select("*").eq("id", Number(b.id)).eq("status", "pending").maybeSingle());
+    if (!r) throw new UserError(gone, 409);
+    const approve = b.approve === true;
+    const s = approve ? await sheet() : null;
+    // Claim it first, so two admins can't both decide.
+    const claimed: any = must(await db.from("name_requests").update({ status: approve ? "approved" : "declined", decided_at: new Date().toISOString(), decided_by: who.name }).eq("id", r.id).eq("status", "pending").select("id"));
+    if (!claimed.length) throw new UserError(gone, 409);
+    if (s) {
+      try {
+        const { player: before, used, taken } = await playerForName(s, r.discord_id);
+        const name = r.name === r.player_name ? before["Display Name"] : r.name; // only removing names: keep whatever they're called now
+        if (taken(name)) throw new UserError("Another player already goes by that name.", 409);
+        // Checked again, in case they've played under one of these since asking.
+        const remove = r.remove.filter((n: string) => !used(n));
+        const after = renamed(before, name, remove);
+        const parts = [name !== before["Display Name"] ? `new name: ${name}` : "", remove.length ? `removing: ${remove.join(", ")}` : ""].filter(Boolean);
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+          await s.change("player", before, after);
+          await log(who, "player", before["Display Name"], `Approved the player's ${parts.join("; ")}`, before, after);
+        }
+      } catch (e) {
+        await db.from("name_requests").update({ status: "pending", decided_at: null, decided_by: null }).eq("id", r.id);
+        throw e;
+      }
+    }
+    return { ok: true };
+  },
+
   async undo(who, b) {
     const c: any = must(await db.from("admin_changes").select("*").eq("id", Number(b.id)).maybeSingle());
     if (!c || c.kind === "admin") throw new UserError("That change can't be undone.");
@@ -307,6 +365,38 @@ const playerActions: Record<string, (id: string, b: Rec) => Promise<unknown>> = 
     if (old.length) await db.storage.from("picture-requests").remove(old.map((o: any) => o.path));
     return { status: null };
   },
+
+  async "my-name"(id) {
+    const { player, others, used } = await playerForName(await sheet(), id);
+    const r: any = must(await db.from("name_requests").select("status, name, remove").eq("discord_id", id).neq("status", "withdrawn").order("id", { ascending: false }).limit(1).maybeSingle());
+    const mine = { current: player["Display Name"], names: [player["Display Name"], ...others].map((name) => ({ name, used: used(name) })) };
+    return r ? { ...mine, status: r.status, name: r.name, remove: r.remove } : { ...mine, status: null };
+  },
+  async "send-name"(id, b) {
+    const wanted = typeof b.name === "string" && !b.name.trim() ? null : cleanName(b.name); // left empty: keep the name, only remove others
+    const remove = b.remove ?? [];
+    if (!Array.isArray(remove) || remove.length > 50 || remove.some((n) => typeof n !== "string")) throw new UserError("Something was missing. Reload and try again.");
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const { count, error } = await db.from("name_requests").select("id", { count: "exact", head: true }).eq("discord_id", id).gte("created_at", since);
+    must({ data: null, error });
+    if ((count ?? 0) >= DAILY_REQUESTS) throw new UserError("You've asked for a few names today. Try again tomorrow.", 429);
+    const { player, others, used, taken } = await playerForName(await sheet(), id);
+    const now = player["Display Name"], name = wanted ?? now;
+    if (wanted && taken(wanted)) throw new UserError("Another player already goes by that name.", 409);
+    for (const n of remove) {
+      if (n === name) throw new UserError(`You can't remove "${n}" while it's the name you go by here.`);
+      if (n !== now && !others.includes(n)) throw new UserError("Your names have changed since you opened this page. Reload and try again.", 409);
+      if (used(n)) throw new UserError(`You played as "${n}" in a Clash, so it has to stay on your profile.`);
+    }
+    if (name === now && !remove.length) throw new UserError(wanted ? "That's already your name on the site." : "Type a new name, or tick a name to remove.");
+    await playerActions["withdraw-name"](id, { quiet: true });
+    must(await db.from("name_requests").insert({ discord_id: id, player_name: now, name, remove }) as any);
+    return playerActions["my-name"](id, {});
+  },
+  async "withdraw-name"(id, b) {
+    must(await db.from("name_requests").update({ status: "withdrawn", decided_at: new Date().toISOString() }).eq("discord_id", id).eq("status", "pending") as any);
+    return b.quiet ? null : playerActions["my-name"](id, {});
+  },
 };
 
 Deno.serve(async (req) => {
@@ -338,7 +428,7 @@ Deno.serve(async (req) => {
     if (!admin) throw new UserError("Only Clash admins can do that.", 403);
     if (!Object.hasOwn(adminActions, action)) throw new UserError("Unknown action.");
     checkCode(token, action);
-    if (["save", "art", "decide"].includes(action)) {
+    if (["save", "art", "decide", "decide-name"].includes(action)) {
       const { count, error: failed } = await db.from("admin_changes").select("id", { count: "exact", head: true }).eq("admin_id", discordId).gte("created_at", new Date(Date.now() - 3600000).toISOString());
       must({ data: null, error: failed });
       if ((count ?? 0) >= HOURLY_CHANGES) throw new UserError("That's a lot of changes in one hour. Take a break and try again later.", 429);

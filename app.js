@@ -728,7 +728,7 @@
             ${p.socials ? `<div class="muted">Socials: ${esc(p.socials)}</div>` : ""}
           </div>
         </div>
-        ${me && me.id === id ? '<div id="my-picture"></div>' : ""}
+        ${me && me.id === id ? '<div id="my-name"></div><div id="my-picture"></div>' : ""}
       </section>
       <section class="stat-row">
         <div class="card stat"><div class="value num">${p.appearances}</div><div class="label">Events played</div></div>
@@ -878,9 +878,10 @@
     if (document.querySelector(".hero")) tintHome();
 
     watchPhotos();
-    const adminBox = document.getElementById("admin"), mineBox = document.getElementById("my-picture");
+    const adminBox = document.getElementById("admin"), mineBox = document.getElementById("my-picture"), nameBox = document.getElementById("my-name");
     if (adminBox) window.ClashAdmin.open(adminBox);
     if (mineBox) window.ClashAdmin.myPicture(mineBox);
+    if (nameBox) window.ClashAdmin.myName(nameBox);
 
     if (page === "players") {
       renderPlayerGrid();

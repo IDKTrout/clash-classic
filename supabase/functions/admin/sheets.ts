@@ -18,6 +18,10 @@ export const SPECS: Record<string, Spec> = {
 };
 const DAYS = { tab: "Event Days", range: "'Event Days'!A1:C", maxRow: 300 };
 const TEAMS_RANGE = "'Colors Used'!A1:D";
+// Where the names people played under are written down, and the columns that hold them.
+const PLAYED: [string, string[]][] = [["Rosters", ["Name", "IGN If Needed"]], ["Rivals Stats", ["Player"]], ["Valorant Stats", ["Player"]], ["League Stats", ["Player"]]];
+// "Wolfs_Light", "Wolfs Light" and "wolfslight" count as the same name.
+export const nameKey = (v: any) => { const t = text(v).normalize("NFKC").toLowerCase(); return t.replace(/[^\p{L}\p{N}]/gu, "") || t; };
 const DAY = 86400000, EPOCH = Date.UTC(1899, 11, 30);
 export const toSerial = (iso: string) => Math.round((Date.parse(iso + "T00:00:00Z") - EPOCH) / DAY);
 export const toIso = (n: number) => new Date(EPOCH + Math.floor(n) * DAY).toISOString().slice(0, 10);
@@ -114,6 +118,17 @@ export class ModSheet {
       staff: list("staff", staff), players: list("player", players), inductees: list("inductee", inductees),
       events: list("event", events).map((e) => ({ ...e, Dates: ModSheet.datesOf(dayRows, e.Event) })), teams: teamsByEvent,
     };
+  }
+  // Every player, plus the names one of them has played under in a Clash.
+  async playersAndNames(id: string): Promise<{ players: Rec[]; played: Set<string> }> {
+    const [list, ...tabs] = await this.ranges([SPECS.player.range, ...PLAYED.map(([tab]) => `'${tab}'!A1:Z`)]);
+    const played = new Set<string>();
+    PLAYED.forEach(([tab, cols], n) => {
+      const head = (tabs[n][0] ?? []).map(text), who = head.indexOf("Discord ID"), at = cols.map((c) => head.indexOf(c));
+      if (who < 0 || at.includes(-1)) throw new UserError(`The ${tab} tab's headings have changed, so names can't be checked. Let a Clash admin know.`, 500);
+      for (const r of tabs[n].slice(1)) if (text(r[who]) === id) for (const i of at) if (text(r[i])) played.add(nameKey(r[i]));
+    });
+    return { players: this.parse("player", list).rows.map((r) => r.rec).filter((r) => r["Discord ID"]), played };
   }
   async findPlayer(id: string): Promise<Rec | null> {
     const [v] = await this.ranges([SPECS.player.range]);
