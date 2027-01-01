@@ -579,10 +579,6 @@
         <h1>${splash()}</h1>
         <div class="hero-bar">
           ${signup}
-          <div class="hero-actions">
-            <a class="btn ${signup ? "" : "btn-primary"}" href="#/leaderboards">View leaderboards</a>
-            <a class="btn" href="#/events">Past events</a>
-          </div>
           ${clashSocials ? `<nav class="social-links hero-socials" aria-label="Clash social pages">${clashSocials}</nav>` : ""}
         </div>
       </section>

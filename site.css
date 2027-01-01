@@ -122,8 +122,22 @@ select, input[type="search"] {
 /* Uploaded ones are trimmed when they're chosen, so they show whole. */
 .splash.uploaded { aspect-ratio: auto 5 / 3; }
 .home-picture { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); }
-.hero-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px clamp(16px, 3vw, 24px); }
-.hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+/* The sign-up button and social icons sit on the bottom of the picture, each on its own dark backing so it can be read on any art. */
+.hero { display: grid; }
+.hero h1, .hero-bar { grid-area: 1 / 1; min-width: 0; }
+.hero-bar { align-self: end; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: clamp(12px, 2.5vw, 20px); }
+.hero-socials { margin-left: auto; }
+.hero-socials .social-icon { background: rgb(8 9 18 / .85); }
+.hero .signup { gap: 8px; }
+.hero .signup-alt, .hero .signup-count { color: #fff; background: rgb(8 9 18 / .85); padding: 5px 12px; border-radius: 999px; }
+/* Phones: one slim row, so the logo isn't covered. The event page still has the other sign-up link and the count. */
+@media (max-width: 560px) {
+  .hero-bar { padding: 8px; flex-wrap: nowrap; }
+  .hero .signup .btn { padding: 5px 11px; font-size: .85rem; }
+  .hero .signup-alt, .hero .signup-count { display: none; }
+  .hero .hero-socials { flex-wrap: nowrap; }
+  .hero .hero-socials .social-icon { width: 34px; height: 34px; }
+}
 .btn { display: inline-block; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); }
 .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .hero .btn-primary { background: var(--glow, var(--accent)); color: var(--glow-ink, var(--accent-ink)); border-color: var(--glow, var(--accent)); }
