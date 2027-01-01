@@ -54,6 +54,8 @@ main.wrap { flex: 1; padding-block: 28px 56px; display: flex; flex-direction: co
 .nav-login { background: var(--discord); color: #fff; border: 1px solid var(--discord); }
 .nav-logout { background: transparent; color: var(--muted); border: 1px solid var(--line); }
 .nav-logout:hover { color: var(--text); }
+.icon { width: 1.2em; height: 1.2em; fill: currentColor; flex: none; }
+.nav-login, button.btn-discord { display: inline-flex; align-items: center; gap: 7px; }
 button.btn { font: inherit; font-weight: 600; cursor: pointer; color: var(--text); }
 .btn-discord, button.btn-discord { background: var(--discord); border-color: var(--discord); color: #fff; }
 
@@ -248,6 +250,8 @@ tr.career td { font-weight: 700; background: color-mix(in srgb, var(--accent) 8%
 .social-links a { color: var(--text); text-decoration: none; }
 .social-links a:hover { border-color: var(--accent); }
 .social-links span { color: var(--muted); }
+.social-links .social-icon { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; }
+.social-links { align-items: center; }
 .footer-inner { align-items: center; }
 
 /* Admin page and "Your picture" */

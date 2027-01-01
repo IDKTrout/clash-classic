@@ -63,7 +63,7 @@
     if (window.top !== window.self) { root.innerHTML = `<p class="muted">Open clashclassic.com in its own tab to use the Admin page.</p>`; return; }
     if (!sb) { root.innerHTML = `<p class="muted">Discord login isn't set up on this site yet.</p>`; return; }
     if (!S.me()) {
-      root.innerHTML = `<section class="profile-head"><h1>Admin</h1><p class="muted">Log in with Discord to use the Admin page.</p><div><button class="btn btn-primary btn-discord" type="button" data-action="login">Log in with Discord</button></div></section>`;
+      root.innerHTML = `<section class="profile-head"><h1>Admin</h1><p class="muted">Log in with Discord to use the Admin page.</p><div>${S.loginButton("btn btn-primary btn-discord")}</div></section>`;
       return;
     }
     if (D) return draw();
